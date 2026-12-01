@@ -819,10 +819,12 @@
     if (!subject) return go("#/p/" + exam.code + "/matieres");
     if (!S.rev || S.rev.key !== exam.code + ":" + sid) {
       const all = (d.bySubject.get(subject.id) || []).slice();
-      S.rev = { key: exam.code + ":" + sid, list: all, i: 0, show: false, shuffled: false };
+      S.rev = { key: exam.code + ":" + sid, list: all, i: 0, show: false, shuffled: false, mode: LS.get("revmode", "liste"), open: new Set(), seen: new Set() };
       const p = revSaved(exam.code, subject.id, all.length);
       if (p) S.rev.ask = p;                              // proposer de reprendre là où il s'était arrêté
     }
+    TTS.loop = !!LS.get("ttsloop", false);
+    if (!document.getElementById("revReadCss")) { const st = document.createElement("style"); st.id = "revReadCss"; st.textContent = ".rev-item.reading{outline:3px solid #F28C1E;outline-offset:2px;scroll-margin-top:90px}"; document.head.appendChild(st); }
     drawRevision(exam, subject);
   }
   function revResume(resume) {
@@ -853,6 +855,7 @@
         <div class="row" style="justify-content:center"><button class="btn btn-primary" data-act="rev-resume">▶ Reprendre à la question ${p.i + 1}</button><button class="btn btn-ghost" data-act="rev-restart">↺ Recommencer depuis le début</button></div></div></div>`;
       return;
     }
+    if (r.mode === "liste") return drawRevisionList(exam, subject);
     revSave(r);
     const q = r.list[r.i];
     app.innerHTML = hero(exam, subject.name, "Révision par fiches — question " + (r.i + 1) + " sur " + r.list.length, "Révision") +
@@ -862,7 +865,7 @@
         <div class="qtext">${esc(q.question)}</div>
         ${r.show ? `<div class="answer">${formatAnswer(q.answer)}</div>` : ""}
         <div class="row" style="margin-top:14px;position:relative"><button class="btn ${r.show ? "btn-ghost" : "btn-primary"}" data-act="rev-toggle">${r.show ? "Masquer la réponse" : "Afficher la réponse"}</button>
-        <button class="btn btn-ghost btn-sm" data-act="rev-shuffle">${r.shuffled ? "Ordre normal" : "Mélanger"}</button></div>
+        <button class="btn btn-ghost btn-sm" data-act="rev-shuffle">${r.shuffled ? "Ordre normal" : "Mélanger"}</button><button class="btn btn-ghost btn-sm" data-act="rev-mode">☰ Voir en liste</button></div>
         <div class="row tools-row" style="position:relative">${listenBtn()}${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts-auto">${TTS.auto ? "⏹ Arrêter la lecture continue" : "🎧 Lecture continue"}</button>` : ""}
           <button class="btn btn-ghost btn-sm" data-act="srs-toggle">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
       </article>
@@ -870,24 +873,86 @@
       <p class="hint center">Astuce : flèches ← → pour naviguer, barre d'espace pour afficher la réponse.</p>
       ${inTrial(exam.code) && r.i >= r.list.length - 1 ? trialCta(exam, "La suite de « " + subject.name + " » est dans le parcours complet") : ""}</div>`;
   }
-  function revAction(act) {
+
+  /* ----- Révision en liste : 10 questions par page, réponses cachées ----- */
+  const REV_PAGE = 10;
+  function revCount(r, exam, i) {                       // compte une fiche lue une seule fois par séance
+    if (r.seen.has(i)) return;
+    r.seen.add(i); trackActivity(1); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1);
+  }
+  function revItem(r, exam, subject, i) {
+    const q = r.list[i], open = r.open.has(i);
+    return `<article class="qcard rev-item${TTS.on && TTS.list && TTS.list.i === i ? " reading" : ""}" data-i="${i}" style="margin-bottom:14px">${watermark()}
+      <div class="qmeta"><span class="row" style="gap:6px"><span class="badge acc">${i + 1}</span>${qTags(q)}</span><span class="muted small">${i + 1} / ${r.list.length}</span></div>
+      <div class="qtext">${esc(q.question)}</div>
+      ${open ? `<div class="answer">${formatAnswer(q.answer)}</div>` : ""}
+      <div class="row" style="margin-top:12px;position:relative"><button class="btn ${open ? "btn-ghost" : "btn-primary"} btn-sm" data-act="rev-one" data-i="${i}">${open ? "Masquer la réponse" : "Afficher la réponse"}</button>
+        ${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts" data-i="${i}">${TTS.on ? "⏹ Arrêter" : "🔊 Écouter"}</button>` : ""}<button class="btn btn-ghost btn-sm" data-act="srs-toggle" data-i="${i}">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
+    </article>`;
+  }
+  function drawRevisionList(exam, subject) {
+    const r = S.rev, n = r.list.length, start = Math.floor(r.i / REV_PAGE) * REV_PAGE, end = Math.min(n, start + REV_PAGE);
+    r.i = start; revSave(r);
+    const idx = []; for (let i = start; i < end; i++) idx.push(i);
+    const allOpen = idx.length && idx.every((i) => r.open.has(i)), page = start / REV_PAGE + 1, pages = Math.max(1, Math.ceil(n / REV_PAGE));
+    const nav = `<div class="nav-q"><button class="btn btn-ghost" data-act="rev-prev" ${start === 0 ? "disabled" : ""}>← Page précédente</button><button class="btn btn-primary" data-act="rev-next" ${end >= n ? "disabled" : ""}>Page suivante →</button></div>`;
+    app.innerHTML = hero(exam, subject.name, "Révision par fiches — questions " + (start + 1) + " à " + end + " sur " + n, "Révision") +
+      `<div class="study"><div class="bar" style="margin-bottom:12px"><i style="width:${(end / n) * 100}%"></i></div>
+      <div class="row" style="gap:8px;margin-bottom:14px;flex-wrap:wrap"><button class="btn ${allOpen ? "btn-ghost" : "btn-primary"} btn-sm" data-act="rev-all">${allOpen ? "Tout masquer" : "Tout afficher"}</button>
+        <button class="btn btn-ghost btn-sm" data-act="rev-shuffle">${r.shuffled ? "Ordre normal" : "Mélanger"}</button>
+        <button class="btn btn-ghost btn-sm" data-act="rev-mode">▣ Une par une</button>
+        ${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts-auto">${TTS.auto ? "⏹ Arrêter la lecture" : "🎧 Écouter (lecture continue)"}</button><button class="btn btn-ghost btn-sm" data-act="tts-loop">${TTS.loop ? "🔁 En boucle : oui" : "🔁 En boucle : non"}</button>` : ""}
+        <span class="muted small" style="margin-left:auto;align-self:center">Page ${page} / ${pages}</span></div>
+      ${idx.map((i) => revItem(r, exam, subject, i)).join("")}
+      ${nav}
+      <p class="hint center">Essaie de répondre de tête avant d'afficher la réponse : c'est ce qui fait le plus retenir.</p>
+      ${inTrial(exam.code) && end >= n ? trialCta(exam, "La suite de « " + subject.name + " » est dans le parcours complet") : ""}</div>`;
+  }
+  function revAction(act, el) {
     const r = S.rev; if (!r) return;
     if (act === "rev-resume" || act === "rev-restart") revResume(act === "rev-resume");
     const p = parts(); const exam = examByCode(p[1]); const d = S.data[p[1]];
     const subject = d && d.subjects.find((s) => String(s.id) === String(p[3]));
     if (!exam || !subject) return;
+    if (r.mode === "liste" && !r.ask) {
+      if (act === "rev-one" && el) {                     // une seule réponse : mise à jour sur place, sans bouger la page
+        const i = Number(el.dataset.i), card = el.closest(".rev-item"), q = r.list[i]; if (!q || !card) return;
+        if (r.open.has(i)) { r.open.delete(i); const a = card.querySelector(".answer"); if (a) a.remove(); }
+        else { r.open.add(i); revCount(r, exam, i); card.querySelector(".qtext").insertAdjacentHTML("afterend", `<div class="answer">${formatAnswer(q.answer)}</div>`); }
+        el.textContent = r.open.has(i) ? "Masquer la réponse" : "Afficher la réponse";
+        el.classList.toggle("btn-primary", !r.open.has(i)); el.classList.toggle("btn-ghost", r.open.has(i));
+        const start = Math.floor(r.i / REV_PAGE) * REV_PAGE, end = Math.min(r.list.length, start + REV_PAGE), b = app.querySelector('[data-act="rev-all"]');
+        let all = true; for (let k = start; k < end; k++) if (!r.open.has(k)) all = false;
+        if (b) { b.textContent = all ? "Tout masquer" : "Tout afficher"; b.classList.toggle("btn-primary", !all); b.classList.toggle("btn-ghost", all); }
+        return;
+      }
+      if (act === "rev-all") {
+        const start = Math.floor(r.i / REV_PAGE) * REV_PAGE, end = Math.min(r.list.length, start + REV_PAGE);
+        let all = true; for (let k = start; k < end; k++) if (!r.open.has(k)) all = false;
+        for (let k = start; k < end; k++) { if (all) r.open.delete(k); else { r.open.add(k); revCount(r, exam, k); } }
+      }
+      if ((act === "rev-next" || act === "rev-prev") && TTS.list) ttsStop();
+      if (act === "rev-next" && r.i + REV_PAGE < r.list.length) { r.i += REV_PAGE; drawRevision(exam, subject); return window.scrollTo(0, 0); }
+      if (act === "rev-prev" && r.i > 0) { r.i = Math.max(0, r.i - REV_PAGE); drawRevision(exam, subject); return window.scrollTo(0, 0); }
+      if (act === "rev-toggle") return;
+    }
+    if (act === "rev-mode") {                            // bascule liste <-> une par une, à la même question
+      r.mode = r.mode === "liste" ? "fiche" : "liste"; LS.set("revmode", r.mode);
+      if (TTS.on || TTS.auto) ttsStop();
+      r.show = r.mode === "fiche" && r.open.has(r.i);
+    }
     if (act === "rev-toggle") { r.show = !r.show; if (r.show) { trackActivity(1); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1); } }
     if (act === "rev-next" && r.i < r.list.length - 1) { r.i++; r.show = false; if (TTS.on && !TTS.auto) ttsStop(); }
     if (act === "rev-prev" && r.i > 0) { r.i--; r.show = false; if (TTS.on && !TTS.auto) ttsStop(); }
     if (TTS.auto && (act === "rev-next" || act === "rev-prev")) r.show = true;
-    if (act === "rev-shuffle") { r.shuffled = !r.shuffled; r.list = r.shuffled ? shuffle(r.list) : (d.bySubject.get(subject.id) || []).slice(); r.i = 0; r.show = false; }
+    if (act === "rev-shuffle") { r.shuffled = !r.shuffled; r.list = r.shuffled ? shuffle(r.list) : (d.bySubject.get(subject.id) || []).slice(); r.i = 0; r.show = false; r.open = new Set(); r.seen = new Set(); }
     drawRevision(exam, subject);
   }
   document.addEventListener("keydown", (e) => {
     if (!S.rev || parts()[2] !== "revision" || /input|textarea|select/i.test(e.target.tagName)) return;
     if (e.key === "ArrowRight") revAction("rev-next");
     else if (e.key === "ArrowLeft") revAction("rev-prev");
-    else if (e.key === " ") { e.preventDefault(); revAction("rev-toggle"); }
+    else if (e.key === " " && S.rev.mode !== "liste") { e.preventDefault(); revAction("rev-toggle"); }
   });
 
   /* ----- Quiz ----- */
@@ -2193,7 +2258,7 @@
   }
 
   /* ----- 5. Mode écoute (synthèse vocale du téléphone, gratuite) ----- */
-  const TTS = { on: false, auto: false };
+  const TTS = { on: false, auto: false, list: null, loop: false };
   const ttsOk = () => "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
   const listenBtn = (extra) => ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts" ${extra || ""}>${TTS.on ? "⏹ Arrêter" : "🔊 Écouter"}</button>` : "";
   function ttsVoice() {
@@ -2214,13 +2279,48 @@
     };
     refreshTtsButtons(); next();
   }
-  function ttsStop() { TTS.on = false; TTS.auto = false; try { speechSynthesis.cancel(); } catch (e) { /* */ } refreshTtsButtons(); }
-  function refreshTtsButtons() { document.querySelectorAll('[data-act="tts"]').forEach((b) => (b.textContent = TTS.on ? "⏹ Arrêter" : "🔊 Écouter")); const a = document.querySelector('[data-act="tts-auto"]'); if (a) a.textContent = TTS.auto ? "⏹ Arrêter la lecture continue" : "🎧 Lecture continue"; }
+  function ttsStop() { TTS.on = false; TTS.auto = false; TTS.list = null; try { speechSynthesis.cancel(); } catch (e) { /* */ } wakeOff(); document.querySelectorAll(".rev-item.reading").forEach((c) => c.classList.remove("reading")); refreshTtsButtons(); }
+  /* Écran allumé pendant la lecture (le navigateur coupe la voix quand l'écran s'éteint) */
+  let WAKE = null;
+  async function wakeOn() { try { if ("wakeLock" in navigator && !WAKE && !document.hidden) { WAKE = await navigator.wakeLock.request("screen"); WAKE.addEventListener("release", () => { WAKE = null; }); } } catch (e) { WAKE = null; } }
+  function wakeOff() { try { if (WAKE) WAKE.release(); } catch (e) { /* */ } WAKE = null; }
+  /* Lecture du mode liste : question + réponse, page après page, en boucle si demandé */
+  function ttsList(i) {
+    const p = parts(), r = S.rev; if (!r || p[2] !== "revision") return;
+    const exam = examByCode(p[1]), d = S.data[p[1]], subject = d && d.subjects.find((s) => String(s.id) === String(p[3]));
+    if (!exam || !subject || !r.list.length) return;
+    if (i >= r.list.length) { if (!TTS.loop) { ttsStop(); return toast("Lecture terminée : toutes les questions de la matière ont été lues.", "ok"); } i = 0; }
+    TTS.auto = true; TTS.list = { i };
+    const start = Math.floor(i / REV_PAGE) * REV_PAGE, end = Math.min(r.list.length, start + REV_PAGE);
+    for (let k = start; k < end; k++) if (!r.open.has(k)) { r.open.add(k); revCount(r, exam, k); }   // mode « tout afficher »
+    const newPage = start !== Math.floor(r.i / REV_PAGE) * REV_PAGE || !app.querySelector('.rev-item[data-i="' + i + '"] .answer');
+    if (newPage) { r.i = start; drawRevision(exam, subject); }
+    TTS.on = true;      // pour l'affichage des boutons pendant la lecture
+    document.querySelectorAll(".rev-item.reading").forEach((c) => c.classList.remove("reading"));
+    const card = app.querySelector('.rev-item[data-i="' + i + '"]');
+    if (card) { card.classList.add("reading"); card.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    wakeOn();
+    const q = r.list[i];
+    ttsSpeak(["Question " + (i + 1) + ".", ...chunk(q.question), "Réponse.", ...chunk(htmlToSpeech(formatAnswer(q.answer)))], () => {
+      if (TTS.list && TTS.auto) setTimeout(() => { if (TTS.list) ttsList(i + 1); }, 500);
+    });
+  }
+  /* Retour sur l'application : on rallume l'écran et on reprend là où la voix a été coupée */
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !TTS.list) return;
+    if (parts()[2] !== "revision") { TTS.list = null; return; }
+    setTimeout(() => { if (TTS.list && !speechSynthesis.speaking) { toast("Reprise de la lecture à la question " + (TTS.list.i + 1) + ".", "ok"); ttsList(TTS.list.i); } else wakeOn(); }, 400);
+  });
+  function refreshTtsButtons() { document.querySelectorAll('[data-act="tts"]').forEach((b) => (b.textContent = TTS.on ? "⏹ Arrêter" : "🔊 Écouter")); const a = document.querySelector('[data-act="tts-auto"]'); if (a) a.textContent = S.rev && S.rev.mode === "liste" && parts()[2] === "revision" ? (TTS.auto ? "⏹ Arrêter la lecture" : "🎧 Écouter (lecture continue)") : (TTS.auto ? "⏹ Arrêter la lecture continue" : "🎧 Lecture continue"); }
   /* découpe en phrases courtes : plus fiable sur Android */
   const chunk = (t) => (t.match(/[^.!?;:]+[.!?;:]*/g) || [t]).map((x) => x.trim()).filter(Boolean);
   function ttsCurrent(auto) {
     if (TTS.on && !auto) return ttsStop();
     const p = parts();
+    if (p[2] === "revision" && S.rev && S.rev.mode === "liste" && !S.rev.ask) {
+      const di = TTS.from; TTS.from = null;
+      return ttsList(di != null ? di : Math.floor(S.rev.i / REV_PAGE) * REV_PAGE);
+    }
     if (p[2] === "revision" && S.rev) {
       const q = S.rev.list[S.rev.i]; if (!q) return;
       if (auto) TTS.auto = true;
@@ -2232,7 +2332,7 @@
     if (p[2] === "revoir" && S.rv) { const q = S.rv.list[S.rv.i]; if (q) return ttsSpeak(["Question.", ...chunk(q.question), ...(S.rv.show ? ["Réponse.", ...chunk(htmlToSpeech(formatAnswer(q.answer)))] : [])]); }
     if ((p[0] === "cours" && p[1]) || (p[2] === "cours" && p[3])) { const b = document.querySelector(".crs-body"), h = document.querySelector(".hero h1"), t = document.querySelector(".hero p"); if (b) return ttsSpeak([(h ? h.textContent : "") + ". " + (t ? t.textContent : ""), ...chunk(htmlToSpeech(b.innerHTML))]); }
   }
-  window.addEventListener("hashchange", () => { if (TTS.on && !TTS.auto) ttsStop(); });
+  window.addEventListener("hashchange", () => { if ((TTS.on && !TTS.auto) || TTS.list) ttsStop(); });
 
   /* ----- 1. Signaler une erreur ----- */
   function reportBtn(kind, ref, exam, label, extra) {
@@ -2424,10 +2524,11 @@
   function toolsClick(act, el) {
     if (act === "report") { openReport(el); return true; }
     if (act === "report-close") { const b = document.getElementById("reportBox"); if (b) b.remove(); return true; }
-    if (act === "tts") { ttsCurrent(false); return true; }
-    if (act === "tts-auto") { if (TTS.auto) ttsStop(); else ttsCurrent(true); refreshTtsButtons(); return true; }
+    if (act === "tts") { TTS.from = el.dataset.i != null ? Number(el.dataset.i) : null; ttsCurrent(false); return true; }
+    if (act === "tts-auto") { TTS.from = null; if (TTS.auto) ttsStop(); else ttsCurrent(true); refreshTtsButtons(); return true; }
+    if (act === "tts-loop") { TTS.loop = !TTS.loop; LS.set("ttsloop", TTS.loop); el.textContent = TTS.loop ? "🔁 En boucle : oui" : "🔁 En boucle : non"; return true; }
     if (act === "rv-show" || act === "rv-ans") { reviewAction(act, el); return true; }
-    if (act === "srs-toggle") { const p = parts(), q = S.rev && S.rev.list[S.rev.i]; if (q) { if (srsHas(q.id)) { srsRemove(q.id); toast("Retirée de tes questions à revoir."); } else { srsAdd(p[1], q); toast("Ajoutée à tes questions à revoir.", "ok"); } el.textContent = srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"; } return true; }
+    if (act === "srs-toggle") { const p = parts(), q = S.rev && S.rev.list[el.dataset.i != null ? Number(el.dataset.i) : S.rev.i]; if (q) { if (srsHas(q.id)) { srsRemove(q.id); toast("Retirée de tes questions à revoir."); } else { srsAdd(p[1], q); toast("Ajoutée à tes questions à revoir.", "ok"); } el.textContent = srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"; } return true; }
     if (act === "goal-edit") { const f = document.getElementById("goalForm"); if (f) f.hidden = !f.hidden; return true; }
     if (act === "forgot") { S.authMode = "forgot"; renderForgot(); return true; }
     if (act === "rep-filter") { AD.repFilter = el.dataset.v; route(); return true; }
@@ -2458,7 +2559,7 @@
       if (act === "copy-txt") { ev.preventDefault(); const pm = el.closest(".pm"); if (pm) pm.querySelector("input").checked = true; return copyText(el.dataset.v, el); }
       if (act === "pay-proof") return sendPendingProof(el.dataset.id);
       if (act === "ad-proof") return openProof(el);
-      if (act.startsWith("rev-")) return revAction(act);
+      if (act.startsWith("rev-")) return revAction(act, el);
       if (act === "qz-again") { S.quiz = null; return route(); }
       if (act === "ex-again") { if (exRunning()) return; S.exam = null; return route(); }
       if (act === "exs-self") return exSelf(el);
