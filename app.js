@@ -374,6 +374,7 @@
       if (S.offline && p[0] === "admin") { app.innerHTML = `<div class="card center"><h2>Hors connexion</h2><p>L'administration nécessite une connexion Internet.</p><a class="btn btn-primary" href="#/">Retour</a></div>`; return; }
       if (p[0] === "p" && examByCode(p[1])) return await renderExam(p[1], p[2] || "accueil", p.slice(3));
       if (p[0] === "cours") { crsUse("RDG-RSA"); track("RDG-RSA", "cours"); return await renderCourse(p[1]); }
+      if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); track(p[1], "cours"); return await renderCourse(p[2]); }
       if (p[0] === "profil") return renderProfile();
       if (p[0] === "suggestions") return await renderSuggestions();
       if (p[0] === "admin") return isAdmin() ? await renderAdmin(p[1] || "tableau") : go("#/");
@@ -2554,7 +2555,7 @@
       if (act === "sug-del") { if (!confirm("Supprimer définitivement cette suggestion ?")) return; return await sugAdmin(act, el.dataset.id); }
       if (act === "auth-mode") { S.authMode = el.dataset.mode; return renderAuth(); }
       if (act === "open-exam") return go("#/p/" + el.dataset.exam);
-      if (act === "open-course") return go("#/cours");
+      if (act === "open-course") return go((COURSES[el.dataset.course] || COURSES["RDG-RSA"]).base);
       if (act === "refresh-account") { await loadAccount(); toast(hasAccess(parts()[1]) ? "Parcours activé !" : "Toujours en attente de validation.", hasAccess(parts()[1]) ? "ok" : ""); return route(); }
       if (act === "copy-txt") { ev.preventDefault(); const pm = el.closest(".pm"); if (pm) pm.querySelector("input").checked = true; return copyText(el.dataset.v, el); }
       if (act === "pay-proof") return sendPendingProof(el.dataset.id);
@@ -2708,7 +2709,7 @@
       to: (c) => (c && c.exam && trialOk(c.exam) ? "#/p/" + c.exam.code : "#/"),
       a: () => `Tu peux essayer chaque parcours gratuitement avant de payer :\n• Sur la page « Parcours », touche un parcours marqué « 🎁 ESSAI GRATUIT ».\n• Le parcours s'ouvre exactement comme après activation : accueil, matières, fiches, quiz, examen blanc (${TRIAL_LIM.exam} questions) et Julien – IA (${TRIAL_LIM.ia} questions par jour).\n• Une partie des questions de chaque matière est ouverte ; tout ce qui est marqué 🔒 se débloque à l'activation.\nSi ça te plaît, touche « Activer » dans le bandeau rose : paiement unique de ${jPrice()}, accès illimité.` },
     { id: "prix", t: "Prix et durée d'accès", k: ["prix", "tarif", "combien", "combien coute", "cout", "fcfa", "abonnement", "mensuel", "acces illimite", "illimite"],
-      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA est offert.` },
+      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA et le Code pénal (texte à jour) sont offerts.` },
     { id: "preuve", t: "Envoyer la capture du paiement", k: ["capture", "preuve", "preuve de paiement", "screenshot", "photo du paiement", "envoyer ma preuve", "envoyer la capture"],
       a: () => `Pour envoyer la preuve de ton paiement Wave :\n• Fais une capture d'écran de la confirmation Wave.\n• Ouvre le parcours payé : touche la zone 📸 « insérer la capture » et choisis l'image dans ta galerie.\n• Touche « Envoyer ma preuve de paiement » (ou « Envoyer ma capture » si le paiement est déjà déclaré).\nSi l'envoi échoue, envoie la capture sur WhatsApp au ${jWaNum()}.` },
     { id: "attente", t: "Mon parcours n'est pas encore activé", k: ["pas active", "pas encore active", "activation", "en attente", "en verification", "valide", "validation", "toujours bloque", "pas ouvert", "verifier l activation"],
@@ -2731,7 +2732,7 @@
       to: (c) => (c && c.exam && ANN_EXAMS.includes(c.exam.code) ? jExamTo(c, "annales") : null),
       a: () => `Les annales contiennent les vrais sujets de l'examen final avec leur corrigé officiel (parcours ${ANN_EXAMS.join(" et ")}).\n• Sur l'accueil du parcours, touche « Annales de l'examen », puis choisis une session.\n• « Voir le corrigé » sous chaque question, ou « Afficher tous les corrigés ».\n• Tu peux aussi passer un sujet officiel en examen blanc : Simulateur › Épreuve › « Sujet officiel ».` },
     { id: "cours", t: "Les cours et les sujets corrigés", k: ["cours complet", "lecon", "lecons", "article", "rdg", "rsa", "rdg rsa", "reglement de discipline", "module offert", "cours police", "sujets corriges", "sujet corrige", "corrige type"],
-      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale) : offert automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
+      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale) et Code pénal du Sénégal (texte intégral à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
     { id: "recherche", t: "Rechercher une notion", k: ["rechercher", "recherche", "chercher une question", "trouver une question", "trouver une notion"],
       to: (c) => jExamTo(c, "recherche"), a: () => `Deux façons de retrouver une notion :\n• Onglet « Recherche » du parcours : tape un mot (ex. « réquisition ») pour voir toutes les questions qui le contiennent.\n• Ou demande-moi directement : je comprends les fautes et les abréviations, et je te propose les questions proches.` },
     { id: "documents", t: "Les documents PDF", k: ["document", "documents", "pdf", "recueil", "telecharger le recueil"],
@@ -2806,6 +2807,7 @@
       return { mode: "exam", label: "Recherche dans " + ex.name, codes: [p[1]], exam: ex };
     }
     if (p[0] === "cours" && crsOk(COURSES["RDG-RSA"])) return { mode: "course", label: "Recherche dans le cours " + COURSES["RDG-RSA"].name, codes: [], course: "RDG-RSA" };
+    if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered && crsOk(COURSES[p[1]])) return { mode: "course", label: "Recherche dans le " + COURSES[p[1]].name, codes: [], course: p[1] };
     const codes = S.exams.filter((e) => hasAccess(e.code)).map((e) => e.code);
     return { mode: "home", label: codes.length ? "Recherche dans tes parcours activés" : "Aide et activation des parcours", codes };
   }
@@ -2933,7 +2935,7 @@
         // sinon : le cours du parcours (s'il en a un), puis le module RDG-RSA
         { // tous les cours du parcours (et RDG-RSA) : on garde le passage le plus pertinent
           let best = null;
-          for (const cc of [...new Set([].concat(...c.codes.map((k) => coursesOfExam(k).concat(sujetsOfExam(k) || []))))].concat(COURSES["RDG-RSA"])) { const r = await crsTry(cc, jClean(raw)); if (r && (!best || r.s > best.s)) best = r; }
+          for (const cc of [...new Set([].concat(...c.codes.map((k) => coursesOfExam(k).concat(sujetsOfExam(k) || []))))].concat(COURSES["RDG-RSA"], offeredCourses())) { const r = await crsTry(cc, jClean(raw)); if (r && (!best || r.s > best.s)) best = r; }
           if (best) return jPush("bot", best.out.html, best.out.extra);
         }
         const others = S.exams.filter((e) => !hasAccess(e.code)).map((e) => e.name);
@@ -2977,6 +2979,11 @@
       base: "#/cours", unit: "Article", partLabel: "Partie", heroClass: "crs-hero", readKey: (uid) => "crsread:" + uid,
       hint: "permission, salut, punition…", sugg: ["Qu'est-ce que la discipline militaire ?", "Permissions exceptionnelles", "Punitions des sous-officiers", "Le salut"],
       data: null, idx: null, read: null, uid: null, q: "" },
+    /* Textes de loi offerts (comme RDG-RSA) : ouverts dès qu'au moins un parcours est activé */
+    "DROIT-CP": { code: "DROIT-CP", name: "Code pénal", full: "Loi n° 65-60 du 21 juillet 1965 portant Code pénal, modifiée", exam: null, offered: true, ico: "⚖️",
+      base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
+      hint: "légitime défense, vol, viol…", sugg: ["La légitime défense", "Le vol aggravé", "Le viol", "L'association de malfaiteurs"],
+      data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
       base: "#/p/POLICE/cours/POLICE", unit: "Leçon", fem: true, partLabel: "Module", heroClass: "", readKey: (uid) => "crsread:POLICE:" + uid,
       hint: "infraction, flagrant délit, rébellion…", sugg: ["Éléments constitutifs de l'infraction", "La légitime défense", "Accident mortel", "Le proxénétisme"],
@@ -3004,6 +3011,7 @@
   };
   let CRS = COURSES["RDG-RSA"];                       // cours affiché en ce moment
   const crsUse = (code) => (CRS = COURSES[code] || COURSES["RDG-RSA"]);
+  const offeredCourses = () => Object.values(COURSES).filter((c) => c.offered);
   const coursesOfExam = (code) => Object.values(COURSES).filter((c) => c.exam === code && c.kind !== "sujets");
   const sujetsOfExam = (code) => Object.values(COURSES).find((c) => c.exam === code && c.kind === "sujets") || null;
   const courseOfExam = (code) => coursesOfExam(code)[0] || null;
@@ -3051,13 +3059,14 @@
     await idb.set(CRS.readKey(CRS.uid), { ids: [...r.ids], last: r.last });
   }
   function crsHomeCard(gift) {
-    const c = COURSES["RDG-RSA"], ok = crsOk(c);
-    return `<div class="label-up crs-label">${gift && ok ? "🎁 OFFERT AVEC TON PARCOURS" : "MODULE D'APPRENTISSAGE"}</div>
-      <div class="exam-list"><button class="exam-row exam-crs ${ok ? "" : "locked"}" data-act="open-course">
-        <span class="exam-ico">${icon("shield", 28)}</span>
-        <span class="exam-txt"><b>${esc(c.name)}</b><small>${esc(c.full)} — cours complet</small><span class="exam-chips">${ok ? `<span class="badge ok">✓ INCLUS</span>` : `<span class="badge">🔒 Active un parcours pour débloquer</span>`}</span></span>
+    const ok = crsOk(COURSES["RDG-RSA"]);
+    const card = (c, ico) => `<button class="exam-row exam-crs ${ok ? "" : "locked"}" data-act="open-course" data-course="${esc(c.code)}">
+        <span class="exam-ico">${ico}</span>
+        <span class="exam-txt"><b>${esc(c.name)}</b><small>${esc(c.full)} — ${c.offered ? "texte intégral à jour" : "cours complet"}</small><span class="exam-chips">${ok ? `<span class="badge ok">✓ INCLUS</span>` : `<span class="badge">🔒 Active un parcours pour débloquer</span>`}</span></span>
         <span class="exam-go">${icon("next", 22)}</span>
-      </button></div>`;
+      </button>`;
+    return `<div class="label-up crs-label">${gift && ok ? "🎁 OFFERT AVEC TON PARCOURS" : "MODULES D'APPRENTISSAGE"}</div>
+      <div class="exam-list">${card(COURSES["RDG-RSA"], icon("shield", 28))}${offeredCourses().map((c) => card(c, `<span style="font-size:1.6rem;line-height:1">${c.ico}</span>`)).join("")}</div>`;
   }
   function crsHero(title, sub, crumb) {
     const ex = CRS.exam && examByCode(CRS.exam);
