@@ -2981,7 +2981,7 @@
       data: null, idx: null, read: null, uid: null, q: "" },
     /* Textes de loi offerts (comme RDG-RSA) : ouverts dès qu'au moins un parcours est activé */
     "DROIT-CP": { code: "DROIT-CP", name: "Code pénal", full: "Loi n° 65-60 du 21 juillet 1965 portant Code pénal, modifiée", exam: null, offered: true, ico: "⚖️",
-      base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
+      src: "droit-cp.json?v=1", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
       hint: "légitime défense, vol, viol…", sugg: ["La légitime défense", "Le vol aggravé", "Le viol", "L'association de malfaiteurs"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
@@ -3037,9 +3037,15 @@
     let rows = null;
     if (!S.offline) {
       try {
+        if (c.src) {                                   // texte de loi livré avec l'application (fichier JSON du site)
+          const res = await fetch(c.src, { cache: "no-cache" });
+          if (!res.ok) throw new Error("Le cours " + c.name + " est introuvable sur le site (" + res.status + ").");
+          rows = await res.json();
+        } else {
         const { data, error } = await fetchAll(() => sb.from("course_lessons").select("part_no,part_title,chapter_no,chapter_title,position,article_no,title,body_html,updated_2013").eq("course", c.code).order("position").order("article_no"));
         if (error) throw error;
         rows = data || [];
+        }
         if (rows.length) await idb.set(crsKey(c), rows);
       } catch (e) { rows = await idb.get(crsKey(c)); if (!rows || !rows.length) throw e; }
     } else rows = await idb.get(crsKey(c));
