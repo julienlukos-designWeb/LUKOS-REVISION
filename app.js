@@ -2332,7 +2332,7 @@
       });
     }
     if (p[2] === "revoir" && S.rv) { const q = S.rv.list[S.rv.i]; if (q) return ttsSpeak(["Question.", ...chunk(q.question), ...(S.rv.show ? ["Réponse.", ...chunk(htmlToSpeech(formatAnswer(q.answer)))] : [])]); }
-    if ((p[0] === "cours" && p[1]) || (p[2] === "cours" && p[3])) { const b = document.querySelector(".crs-body"), h = document.querySelector(".hero h1"), t = document.querySelector(".hero p"); if (b) return ttsSpeak([(h ? h.textContent : "") + ". " + (t ? t.textContent : ""), ...chunk(htmlToSpeech(b.innerHTML))]); }
+    if ((p[0] === "cours" && p[1]) || (p[0] === "droit" && p[2]) || (p[2] === "cours" && p[3])) { const b = document.querySelector(".crs-body"), h = document.querySelector(".hero h1"), t = document.querySelector(".hero p"); if (b) return ttsSpeak([(h ? h.textContent : "") + ". " + (t ? t.textContent : ""), ...chunk(htmlToSpeech(b.innerHTML))]); }
   }
   window.addEventListener("hashchange", () => { if ((TTS.on && !TTS.auto) || TTS.list) ttsStop(); });
 
@@ -2710,7 +2710,7 @@
       to: (c) => (c && c.exam && trialOk(c.exam) ? "#/p/" + c.exam.code : "#/"),
       a: () => `Tu peux essayer chaque parcours gratuitement avant de payer :\n• Sur la page « Parcours », touche un parcours marqué « 🎁 ESSAI GRATUIT ».\n• Le parcours s'ouvre exactement comme après activation : accueil, matières, fiches, quiz, examen blanc (${TRIAL_LIM.exam} questions) et Julien – IA (${TRIAL_LIM.ia} questions par jour).\n• Une partie des questions de chaque matière est ouverte ; tout ce qui est marqué 🔒 se débloque à l'activation.\nSi ça te plaît, touche « Activer » dans le bandeau rose : paiement unique de ${jPrice()}, accès illimité.` },
     { id: "prix", t: "Prix et durée d'accès", k: ["prix", "tarif", "combien", "combien coute", "cout", "fcfa", "abonnement", "mensuel", "acces illimite", "illimite"],
-      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA, le Code pénal et la Constitution (textes à jour) sont offerts.` },
+      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA, le Code pénal, la Constitution et le Code de justice militaire (textes à jour) sont offerts.` },
     { id: "preuve", t: "Envoyer la capture du paiement", k: ["capture", "preuve", "preuve de paiement", "screenshot", "photo du paiement", "envoyer ma preuve", "envoyer la capture"],
       a: () => `Pour envoyer la preuve de ton paiement Wave :\n• Fais une capture d'écran de la confirmation Wave.\n• Ouvre le parcours payé : touche la zone 📸 « insérer la capture » et choisis l'image dans ta galerie.\n• Touche « Envoyer ma preuve de paiement » (ou « Envoyer ma capture » si le paiement est déjà déclaré).\nSi l'envoi échoue, envoie la capture sur WhatsApp au ${jWaNum()}.` },
     { id: "attente", t: "Mon parcours n'est pas encore activé", k: ["pas active", "pas encore active", "activation", "en attente", "en verification", "valide", "validation", "toujours bloque", "pas ouvert", "verifier l activation"],
@@ -2733,7 +2733,7 @@
       to: (c) => (c && c.exam && ANN_EXAMS.includes(c.exam.code) ? jExamTo(c, "annales") : null),
       a: () => `Les annales contiennent les vrais sujets de l'examen final avec leur corrigé officiel (parcours ${ANN_EXAMS.join(" et ")}).\n• Sur l'accueil du parcours, touche « Annales de l'examen », puis choisis une session.\n• « Voir le corrigé » sous chaque question, ou « Afficher tous les corrigés ».\n• Tu peux aussi passer un sujet officiel en examen blanc : Simulateur › Épreuve › « Sujet officiel ».` },
     { id: "cours", t: "Les cours et les sujets corrigés", k: ["cours complet", "lecon", "lecons", "article", "rdg", "rsa", "rdg rsa", "reglement de discipline", "module offert", "cours police", "sujets corriges", "sujet corrige", "corrige type"],
-      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale) Code pénal et Constitution du Sénégal (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
+      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale), Code pénal, Constitution du Sénégal et Code de justice militaire (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
     { id: "recherche", t: "Rechercher une notion", k: ["rechercher", "recherche", "chercher une question", "trouver une question", "trouver une notion"],
       to: (c) => jExamTo(c, "recherche"), a: () => `Deux façons de retrouver une notion :\n• Onglet « Recherche » du parcours : tape un mot (ex. « réquisition ») pour voir toutes les questions qui le contiennent.\n• Ou demande-moi directement : je comprends les fautes et les abréviations, et je te propose les questions proches.` },
     { id: "documents", t: "Les documents PDF", k: ["document", "documents", "pdf", "recueil", "telecharger le recueil"],
@@ -2982,12 +2982,16 @@
       data: null, idx: null, read: null, uid: null, q: "" },
     /* Textes de loi offerts (comme RDG-RSA) : ouverts dès qu'au moins un parcours est activé */
     "DROIT-CP": { code: "DROIT-CP", name: "Code pénal", full: "Loi n° 65-60 du 21 juillet 1965 portant Code pénal, modifiée", exam: null, offered: true, ico: "⚖️",
-      src: "droit-cp.json?v=1", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
+      src: "droit-cp.json?v=2", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
       hint: "légitime défense, vol, viol…", sugg: ["La légitime défense", "Le vol aggravé", "Le viol", "L'association de malfaiteurs"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "DROIT-CONST": { code: "DROIT-CONST", name: "Constitution du Sénégal", full: "Constitution du 22 janvier 2001, à jour de la révision de 2023", exam: null, offered: true, ico: "🏛️",
       src: "droit-const.json?v=1", base: "#/droit/DROIT-CONST", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CONST:" + uid,
       hint: "Premier Ministre, libertés, Assemblée…", sugg: ["Le mandat du Président", "Le Premier Ministre", "La motion de censure", "La révision de la Constitution"],
+      data: null, idx: null, read: null, uid: null, q: "" },
+    "DROIT-CJM": { code: "DROIT-CJM", name: "Code de justice militaire", full: "Loi n° 94-44 du 27 mai 1994 portant Code de justice militaire", exam: null, offered: true, ico: "🎖️",
+      src: "droit-cjm.json?v=1", base: "#/droit/DROIT-CJM", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CJM:" + uid,
+      hint: "désertion, insoumission, refus d'obéissance…", sugg: ["La désertion à l'intérieur", "L'ordre de poursuite", "Le refus d'obéissance", "La zone coupée"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
       base: "#/p/POLICE/cours/POLICE", unit: "Leçon", fem: true, partLabel: "Module", heroClass: "", readKey: (uid) => "crsread:POLICE:" + uid,
