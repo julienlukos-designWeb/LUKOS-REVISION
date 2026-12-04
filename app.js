@@ -798,14 +798,13 @@
     app.innerHTML = hero(exam, exam.name, (EXAM_META[exam.code] || {}).tagline || exam.full_name).replace('class="hero"', 'class="hero hero-stats"') +
       `<div class="stats"><div class="stat"><b>${d.questions.length}</b><span>${d.trial ? "Questions ouvertes" : "Questions"}</span></div><div class="stat"><b>${d.subjects.length}</b><span>Matières</span></div><div class="stat"><b>${done}</b><span>Quiz faits</span></div><div class="stat"><b>${avg} %</b><span>Réussite</span></div></div>
       ${offlineNote(exam, d)}
-      ${isAdmin() || d.trial ? "" : onbCard(exam, att, exAtt)}
-      ${isAdmin() ? "" : goalCard(exam)}
       <div class="actions">
         <a class="action a-blue" href="#/p/${exam.code}/matieres"><i>${icon("book", 24)}</i><b>Réviser</b><small>Fiches par matière</small></a>
         <a class="action a-orange" href="#/p/${exam.code}/quiz"><i>${icon("target", 24)}</i><b>Quiz</b><small>QCM ou auto-évaluation</small></a>
         <a class="action a-teal" href="#/p/${exam.code}/recherche"><i>${icon("search", 24)}</i><b>Rechercher</b><small>Une notion, un mot</small></a>
         <a class="action a-violet ${d.trial ? "locked" : ""}" href="#/p/${exam.code}/documents"><i>${icon("file", 24)}</i><b>Documents</b><small>PDF de référence</small></a>
       </div>
+      ${isAdmin() ? "" : goalCard(exam)}
       ${reviewBanner(exam)}
       ${ANN_EXAMS.includes(exam.code) ? `<a class="ex-banner ann-banner" href="#/p/${exam.code}/annales"><span class="ex-ico" aria-hidden="true">📜</span><span><b>Annales de l'examen</b><small>Les vrais sujets de l'examen ${esc(exam.name)} avec leur corrigé officiel${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       ${courseOfExam(exam.code) ? `<a class="ex-banner crs-banner" href="#/p/${exam.code}/cours"><span class="ex-ico" aria-hidden="true">📘</span><span><b>${coursesOfExam(exam.code).length > 1 ? coursesOfExam(exam.code).length + " cours à lire" : "Cours complet"}</b><small>${esc(coursesOfExam(exam.code).map((c) => c.name).join(" · "))} — avec ta progression${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
@@ -3286,7 +3285,7 @@
   /* Rien n'est enregistré : c'est une découverte avant le paiement.     */
   /* ------------------------------------------------------------------ */
   /* Limites du mode essai (modifiables ici) */
-  const TRIAL_LIM = { perSubject: 5, quiz: 5, exam: 5, ia: 5 };
+  const TRIAL_LIM = { perSubject: 3, quiz: 5, exam: 5, ia: 5 };
   const trialUsed = (code) => !!(S.trialDone && S.trialDone[code]);
   const trialOk = (e) => !!(e && S.profile && !isAdmin() && !S.profile.is_blocked && e.is_open && !hasAccess(e.code) && !trialUsed(e.code) && !(S.enr[e.code] && S.enr[e.code].status === "suspended"));
   const inTrial = (code) => !hasAccess(code) && trialOk(examByCode(code));
