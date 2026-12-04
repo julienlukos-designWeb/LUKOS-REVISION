@@ -1445,47 +1445,94 @@
   }
   const examName = (c) => (examByCode(c) || {}).name || c;
 
+  /* Tableau de bord (design 04/12/2026) : « à traiter » compact, 4 chiffres clés, graphique 7/14/30/90 j,
+     entonnoir inscription → paiement, chiffre d'affaires par parcours, détails repliés */
   async function adDash(body) {
-    const [{ data, error }, daily] = await Promise.all([sb.rpc("admin_dashboard"), sb.rpc("admin_dashboard_daily").then((r) => r.data || []).catch(() => [])]);
+    const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const [{ data, error }, pays, signM, tr] = await Promise.all([
+      sb.rpc("admin_dashboard"),
+      fetchAll(() => sb.from("payments").select("user_id,exam_code,amount_xof,created_at,reviewed_at").eq("status", "successful").order("id")).then((r) => r.data, () => null),
+      sb.from("profiles").select("id", { count: "exact", head: true }).eq("role", "candidate").gte("created_at", monthStart.toISOString()).then((r) => (r.error ? null : r.count), () => null),
+      sb.rpc("lk_admin_trial_stats").then((r) => (r.error ? null : r.data), () => null)
+    ]);
     if (error) throw error;
     const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+    const P = (pays || []).map((x) => ({ u: x.user_id, e: x.exam_code, v: Number(x.amount_xof || 0), t: new Date(x.reviewed_at || x.created_at) }));
+    const dayKey = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const byDay = new Map(); P.forEach((x) => { const k = dayKey(x.t); byDay.set(k, (byDay.get(k) || 0) + x.v); });
+    const sumSince = (days) => { const t0 = Date.now() - days * 864e5; return P.filter((x) => x.t.getTime() >= t0).reduce((a, x) => a + x.v, 0); };
+    const prevMonth = new Date(monthStart); prevMonth.setMonth(prevMonth.getMonth() - 1);
+    const revPrev = P.filter((x) => x.t >= prevMonth && x.t < monthStart).reduce((a, x) => a + x.v, 0);
+    const payers = new Set(P.map((x) => x.u)).size, cand = Number(data.candidates || 0);
+    const activeUsers = Number(data.active_count || 0), offered = Number(data.offered_count || 0);
+    AD.dash = { byDay, sumSince, per: AD.dashPer || 14 };
     const h = new Date().getHours(), hello = h < 18 ? "Bonjour" : "Bonsoir";
     const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-    const todo = [["paiements", "payments", "cash", "Paiements à valider", "t-pay"], ["assistance", "support", "key", "Demandes d'assistance", "t-sup"], ["signalements", "reports", "flag", "Erreurs signalées", "t-rep"], ["suggestions", "suggestions", "idea", "Nouvelles suggestions", "t-sug"], ["expires", "expired", "clock", "Comptes expirés", "t-exp"]];
-    const offered = Number(data.offered_count || 0), paid = Number(data.paid_count || 0);
-    const days = Array.isArray(daily) ? daily : [];
-    const max = Math.max(1, ...days.map((d) => Number(d.xof || 0)));
-    const dayLab = (d) => { const x = new Date(d + "T12:00:00Z"); return x.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }).replace(".", ""); };
-    body.innerHTML = `<section class="adh">
-        <div><p class="adh-date">${esc(today)}</p><h1>${hello} ${esc(S.profile.first_name || "")}</h1><p class="adh-sub">Voici l'état de LUKOS-REVISION en un coup d'œil.</p></div>
-        <a href="#/admin/paiements" class="adh-todo"><b data-badge="traiter" class="adbig">0</b><span>élément(s) à traiter</span></a>
-      </section>
-      <div class="adtodo">${todo.map(([tab, key, ic, lab, cl]) => `<a href="#/admin/${tab}" class="tdc ${cl}"><span class="tdc-ic">${icon(ic, 22)}</span><b data-badge="${key}">0</b><span class="tdc-l">${lab}</span></a>`).join("")}</div>
-      <a href="#/admin/direct" class="rj-strip" id="rjStrip"><span class="rj-live"><i></i> En direct</span><span id="rjStripTxt">Chargement du rapport du jour…</span><b>Voir le rapport du jour →</b></a>
+    const monthName = new Date().toLocaleDateString("fr-FR", { month: "long" }), prevName = prevMonth.toLocaleDateString("fr-FR", { month: "long" });
+    const be = data.by_exam || {}, revTot = Number(data.revenue_xof || 0);
+    const exRows = S.exams.map((e) => ({ e, v: Number((be[e.code] || {}).revenue || 0), act: Number((be[e.code] || {}).active || 0) })).sort((a, b) => b.v - a.v);
+    const pc = (a, b) => (b ? Math.round(a * 100 / b) : 0);
+    body.innerHTML = `<div class="dsh">
+      <section class="dsh-head"><div><p class="adh-date">${esc(today)}</p><h1>${hello} ${esc(S.profile.first_name || "")}</h1></div><span class="dsh-live" id="dshOnline"><i></i>…</span></section>
+      <div id="dshTodo" class="dsh-todo"><div class="dsh-ok"><span class="dsh-okic">${icon("clock", 20)}</span><div><b>Chargement…</b></div></div></div>
+      <a href="#/admin/direct" class="dsh-direct"><span class="dsh-dlab"><i></i> EN DIRECT · ACTIVITÉ DES CANDIDATS</span><span id="rjStripTxt">Chargement du rapport du jour…</span><b>Voir le rapport du jour →</b></a>
       ${bkReminder()}
-      <div class="adkpi">
-        <div class="kp kp-cash"><span class="kp-ic">${icon("cash", 22)}</span><small>Encaissé au total</small><b>${esc(fmtXof(data.revenue_xof))}</b><em>${nf(paid)} paiement(s) réellement payés</em></div>
-        <div class="kp kp-month"><span class="kp-ic">${icon("chart", 22)}</span><small>Encaissé ce mois</small><b>${esc(fmtXof(data.revenue_month_xof))}</b><em>${esc(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</em></div>
-        <div class="kp kp-gift"><span class="kp-ic">${icon("gift", 22)}</span><small>Parcours offerts</small><b>${nf(offered)}</b><em>non comptés dans l'encaissé</em></div>
-        <div class="kp kp-users"><span class="kp-ic">${icon("users", 22)}</span><small>Candidats inscrits</small><b>${nf(data.candidates)}</b><em>${nf(data.active_count)} parcours actifs</em></div>
-        <div class="kp kp-quiz"><span class="kp-ic">${icon("target", 22)}</span><small>Quiz réalisés</small><b>${nf(data.quizzes)}</b><em>${nf(data.blocked)} compte(s) bloqué(s)</em></div>
+      <div class="dsh-kpis">
+        <div class="dsh-cash"><small>Encaissé sur 30 jours</small><div class="dsh-big"><b>${esc(fmtXof(sumSince(30)))}</b><span>${nf(P.filter((x) => x.t.getTime() >= Date.now() - 30 * 864e5).length)} paiement(s)</span></div><em>${esc(prevName.charAt(0).toUpperCase() + prevName.slice(1))} : ${esc(fmtXof(revPrev))} · ${esc(monthName)} : ${esc(fmtXof(Number(data.revenue_month_xof || 0)))}</em></div>
+        <div class="dsh-kp"><small>Candidats inscrits</small><b>${nf(cand)}</b>${signM === null ? "" : `<em class="up">+${nf(signM)} ce mois-ci</em>`}</div>
+        <div class="dsh-kp"><small>Taux de conversion</small><b>${pc(payers, cand)} %</b><em>${nf(payers)} payant(s) / ${nf(cand)}</em></div>
       </div>
-      <div class="adrow">
-        <section class="adp adp-chart"><h2>Encaissements des 14 derniers jours</h2><p class="muted small">Paiements validés uniquement, en FCFA</p>
-          <div class="adbars" role="img" aria-label="Encaissements par jour sur 14 jours">${days.map((d) => { const v = Number(d.xof || 0); return `<div class="adbar"><span class="adbar-v">${v ? nf(v / 1000) + "k" : ""}</span><i style="height:${Math.max(v ? 8 : 3, Math.round(v / max * 130))}px" class="${v ? "" : "nil"}"></i></div>`; }).join("")}</div>
-          <div class="adbars-d">${days.map((d, k) => `<span>${k % 2 === (days.length - 1) % 2 ? esc(dayLab(d.day)) : ""}</span>`).join("")}</div>
+      <div class="dsh-grid">
+        <section class="dsh-card" id="dshChart"></section>
+        <section class="dsh-card"><h2>De l'inscription au paiement</h2>
+          <div class="dsh-fun">${[["Inscrits", cand, "#1C3760"], ["Ont un parcours actif", activeUsers, "#1F6FD8"], ["Ont payé", payers, "#13804A"]].map(([l, n, c]) => `<div><p><b>${l}</b><span><b>${nf(n)}</b> · ${pc(n, cand)} %</span></p><div class="dsh-track"><i style="width:${Math.min(100, pc(n, cand))}%;background:${c}"></i></div></div>`).join("")}</div>
+          <p class="muted small" style="margin:10px 0 0">${tr ? nf(tr.testeurs) + " compte(s) ont testé l'essai gratuit · " : ""}${nf(offered)} parcours offert(s) (actifs sans paiement)<br><span style="font-size:.72rem">« Parcours actif » compte les parcours actifs, un membre peut en avoir plusieurs.</span></p>
         </section>
-        <section class="adp adp-ex"><h2>Par parcours</h2>
-          <div class="exl">${S.exams.map((e) => { const x = (data.by_exam || {})[e.code] || {}, act = Number(x.active || 0), pd = Number(x.paid || 0); return `<a href="#/admin/candidats" class="exr exam-${esc(e.code)}"><span class="exr-ic">${icon((EXAM_META[e.code] || {}).icon || "book", 18)}</span><span class="exr-n"><b>${esc(e.name)}</b><small>${act} actif(s) · ${pd} payé(s) · ${Math.max(0, act - pd)} offert(s)${x.pending ? " · " + x.pending + " en attente" : ""}</small></span><span class="exr-r">${esc(fmtXof(x.revenue || 0))}</span></a>`; }).join("")}</div>
-        </section>
-      </div>`;
-    paintBadges();
+      </div>
+      <section class="dsh-card"><h2>Chiffre d'affaires par parcours</h2>
+        <div class="dsh-split">${exRows.filter((r) => r.v).map((r) => `<i class="exam-${esc(r.e.code)}" style="flex:${r.v} 0 0"></i>`).join("")}</div>
+        <div class="dsh-exl">${exRows.map((r) => `<a href="#/admin/candidats" class="exam-${esc(r.e.code)}"><span class="dsh-dot"></span><b>${esc(r.e.name)}</b><small>${pc(r.v, revTot)} % · ${nf(r.act)} actif(s)</small><strong>${esc(fmtXof(r.v))}</strong></a>`).join("")}</div>
+      </section>
+      <details class="dsh-card dsh-more"><summary>Plus de détails</summary>
+        <div class="dsh-mgrid">
+          <div><small>Encaissé depuis le début</small><b>${esc(fmtXof(revTot))}</b></div>
+          <div><small>Paiements validés</small><b>${nf(data.paid_count)}</b></div>
+          <div><small>Parcours offerts</small><b>${nf(offered)}</b></div>
+          <div><small>Parcours actifs</small><b>${nf(activeUsers)}</b></div>
+          <div><small>Quiz réalisés</small><b>${nf(data.quizzes)}</b></div>
+          <div><small>Comptes bloqués</small><b>${nf(data.blocked)}</b></div>
+        </div>
+        <p style="margin:12px 0 0"><a class="btn btn-ghost btn-sm" href="#/admin/statistiques">Statistiques d'usage →</a> <a class="btn btn-ghost btn-sm" href="#/admin/sauvegarde">Sauvegarde Excel →</a></p>
+      </details></div>`;
+    dashChart();
+    refreshBadges(true).then(dashTodo, dashTodo);
     sb.rpc("lk_admin_today", { p_day: null }).then(({ data: t, error: e2 }) => {
-      const box = document.getElementById("rjStripTxt"), strip = document.getElementById("rjStrip"); if (!box) return;
-      if (e2 || !t) { box.textContent = "Rapport du jour : installe le script 13_rapport_jour.sql dans Supabase."; return; }
+      const box = document.getElementById("rjStripTxt"), on = document.getElementById("dshOnline"); if (!box) return;
+      if (e2 || !t) { box.textContent = "Rapport du jour : installe le script 13_rapport_jour.sql dans Supabase."; if (on) on.hidden = true; return; }
       box.innerHTML = `<b>${nf(t.online_now)}</b> en ligne maintenant · <b>${nf(t.opened)}</b> membre(s) ont ouvert l'application aujourd'hui · <b>${nf(t.signups)}</b> inscrit(s) · <b>${esc(fmtXof(t.revenue))}</b> encaissé(s)`;
-      void strip;
+      if (on) on.innerHTML = `<i></i>${nf(t.opened)} actif(s) aujourd'hui`;
     }, () => {});
+  }
+  function dashTodo() {
+    const box = document.getElementById("dshTodo"); if (!box) return;
+    const b = AD.badges || {};
+    const items = [["paiements", "payments", "Paiement(s) à valider", "#13804A"], ["assistance", "support", "Assistance", "#B8620B"], ["signalements", "reports", "Erreur(s) signalée(s)", "#D62828"], ["suggestions", "suggestions", "Suggestion(s)", "#7B2BE2"], ["expires", "expired", "Compte(s) expiré(s)", "#0E9AA7"]]
+      .map(([tab, k, l, c]) => [tab, Number(b[k] || 0), l, c]).filter((x) => x[1] > 0);
+    box.innerHTML = items.length
+      ? `<div class="dsh-pills">${items.map(([tab, n, l, c]) => `<a href="#/admin/${tab}" class="dsh-pill"><span style="background:${c}">${n > 99 ? "99+" : n}</span>${l}</a>`).join("")}</div>`
+      : `<div class="dsh-ok"><span class="dsh-okic">${icon("check", 22)}</span><div><b>Tout est à jour</b><small>Aucun paiement, demande ou signalement en attente</small></div></div>`;
+  }
+  function dashChart() {
+    const box = document.getElementById("dshChart"), D = AD.dash; if (!box || !D) return;
+    const per = D.per, days = [];
+    for (let k = per - 1; k >= 0; k--) { const d = new Date(Date.now() - k * 864e5); const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); days.push({ d, v: D.byDay.get(key) || 0 }); }
+    const max = Math.max(1, ...days.map((x) => x.v)), tot = days.reduce((a, x) => a + x.v, 0);
+    const lab = (d) => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const mid = days[Math.floor(days.length / 2)].d;
+    box.innerHTML = `<div class="dsh-ch-top"><h2>Encaissements</h2><div class="dsh-seg" role="group" aria-label="Période">${[7, 14, 30, 90].map((n) => `<button type="button" data-act="dash-per" data-n="${n}" class="${n === per ? "on" : ""}">${n} j</button>`).join("")}</div></div>
+      <div class="dsh-ch-sum"><b>${esc(fmtXof(tot))}</b><span>sur ${per} jours</span></div>
+      <div class="dsh-bars ${per > 30 ? "thin" : ""}" role="img" aria-label="Encaissements par jour sur ${per} jours">${days.map((x, i) => `<i class="${x.v ? (i === days.length - 1 ? "today" : "") : "nil"}" style="height:${x.v ? Math.max(6, Math.round(x.v / max * 110)) : 3}px" title="${esc(lab(x.d))} : ${esc(fmtXof(x.v))}"></i>`).join("")}</div>
+      <div class="dsh-ch-lab"><span>${esc(lab(days[0].d))}</span><span>${esc(lab(mid))}</span><span>${esc(lab(days[days.length - 1].d))}</span></div>`;
   }
 
   /* ----- Sauvegarde Excel : toutes les tables dans un seul fichier .xlsx ----- */
@@ -2481,9 +2528,13 @@
     } catch (e) { /* réseau : on ne bloque pas */ }
   }
   function renderDeviceBlocked() {
+    // demande envoyée automatiquement à l'administrateur (À traiter › Assistance), une fois par ouverture
+    if (!S.devReqSent) { S.devReqSent = true; sb.rpc("lk_device_request", { p_label: deviceLabel() }).then(() => {}, () => {}); }
     app.innerHTML = `<div class="card center" style="max-width:520px;margin:30px auto"><div style="font-size:2.6rem">📱</div><h2>Nombre d'appareils atteint</h2>
       <p>Ton compte est déjà utilisé sur <b>${S.deviceMax || 2} appareils</b>. Pour protéger ton accès, un compte ne peut pas être utilisé sur plus d'appareils.</p>
-      <p>Tu as changé de téléphone ? Contacte l'assistance : elle libérera tes anciens appareils.</p>
+      <div class="offnote ok" style="margin:0 0 14px">✅ <b>Ta demande de libération a été envoyée automatiquement à l'assistance.</b> Dès qu'elle aura libéré tes anciens appareils, touche « Réessayer ».</div>
+      <p><button class="btn btn-dark" data-act="dev-retry">🔄 Réessayer</button></p>
+      <p class="small muted">Pas de réponse rapidement ? Écris aussi à l'assistance :</p>
       <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="https://wa.me/${encodeURIComponent(C.WHATSAPP_NUMBER)}?text=${encodeURIComponent("Bonjour, je n'arrive plus à me connecter à LUKOS-REVISION (nombre d'appareils atteint). Mon numéro de compte : " + (S.profile ? phonePretty(S.profile.phone) : ""))}">Contacter l'assistance sur WhatsApp</a>
       <button class="btn btn-ghost" data-act="logout" style="margin-left:8px">Déconnexion</button></div>`;
   }
@@ -2529,10 +2580,15 @@
   }
   async function adSupport(body) {
     refreshBadges(true);
-    const { data, error } = await sb.rpc("lk_admin_password_requests");
+    const [{ data, error }, dv] = await Promise.all([sb.rpc("lk_admin_password_requests"), sb.rpc("lk_admin_device_requests").then((r) => (r.error ? null : r.data), () => null)]);
     if (error) { body.innerHTML = `<div class="card"><p>⚠️ ${esc(/function|lk_admin/i.test(error.message || "") ? "Le script 12_outils.sql n'est pas encore exécuté dans Supabase." : errText(error))}</p></div>`; return; }
     const rows = data || [];
-    body.innerHTML = `<div class="card" style="margin-bottom:14px"><h3>🔑 Demandes « mot de passe oublié » (${rows.length})</h3>
+    const devs = dv || [];
+    const devMsg = (r) => "Bonjour " + String(r.name || "").split(" ")[0] + ", ici l'assistance LUKOS-REVISION. Tes anciens appareils ont été libérés : ouvre l'application et touche « Réessayer » (ou reconnecte-toi). Bonne révision !";
+    body.innerHTML = `<div class="card" style="margin-bottom:14px"><h3>📱 Appareils à libérer (${devs.length})</h3><p class="small muted">Membres bloqués par « Nombre d'appareils atteint » : la demande arrive ici automatiquement. « Libérer » efface leurs appareils enregistrés ; ils se reconnectent ensuite sur leur téléphone.</p>
+      ${dv === null ? `<p class="msg err">Exécutez le script 16 sur Supabase.</p>` : devs.length ? devs.map((r) => `<div class="st-nrow" style="margin-top:8px"><p><b>${esc(r.name)}</b><small>${esc(phonePretty(r.phone))} · demandé le ${esc(fmtDate(r.created_at))} depuis ${esc(r.label || "un appareil")} · ${Number(r.devices || 0)} appareil(s) enregistré(s)${r.device_labels ? " : " + esc(r.device_labels) : ""}</small></p>
+        <div class="row"><button class="btn btn-ok btn-sm" data-act="sup-devrel" data-id="${esc(r.id)}" data-wa="${esc(waTo(r.phone, devMsg(r)))}">Libérer</button><button class="btn btn-ghost btn-sm" data-act="sup-devno" data-id="${esc(r.id)}">Refuser</button></div></div>`).join("") : `<p class="small muted" style="margin:0">Aucune demande en attente.</p>`}</div>
+      <div class="card" style="margin-bottom:14px"><h3>🔑 Demandes « mot de passe oublié » (${rows.length})</h3>
       ${rows.length ? `<div class="table-wrap"><table class="t"><tr><th>Date</th><th>Nom indiqué</th><th>Téléphone</th><th>Compte trouvé</th><th></th></tr>${rows.map((r) => `<tr><td>${esc(fmtDate(r.created_at))}</td><td>${esc(r.given_name)}</td><td>${esc(phonePretty(r.phone))}</td><td>${r.account_name ? esc(r.account_name) : '<span class="badge bad">Aucun compte</span>'}</td><td><a class="btn btn-ok btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(waSupport(r))}">💬 WhatsApp</a> ${r.account_name ? `<button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(r.phone)}" data-name="${esc(r.account_name)}">Mot de passe provisoire</button>` : ""} <button class="btn btn-ghost btn-sm" data-act="sup-close" data-id="${r.id}">Clore</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Aucune demande en attente.</p>`}</div>
       <div class="card"><h3>👤 Aider un candidat</h3><p class="small muted">Saisis le numéro du candidat pour lui donner un mot de passe provisoire ou libérer ses appareils (changement de téléphone).</p>
       <form id="supForm" class="row"><input id="supPhone" inputmode="tel" placeholder="77 000 00 00" style="max-width:220px"><button class="btn btn-dark">Rechercher</button></form><div id="supRes" style="margin-top:12px"></div></div>
@@ -2561,6 +2617,16 @@
       return;
     }
     if (act === "sup-close") { await sb.rpc("lk_admin_close_password_request", { p_id: Number(el.dataset.id) }); return route(); }
+    if (act === "sup-devrel" || act === "sup-devno") {
+      const rel = act === "sup-devrel";
+      if (!rel && !confirm("Refuser cette demande ? Les appareils du membre restent bloqués.")) return;
+      el.disabled = true;
+      const { error } = await sb.rpc("lk_admin_device_handle", { p_id: Number(el.dataset.id), p_release: rel });
+      if (error) { el.disabled = false; return toast(errText(error), "err"); }
+      toast(rel ? "Appareils libérés." : "Demande refusée.", "ok");
+      if (rel && el.dataset.wa && confirm("Appareils libérés ✓\nPrévenir le membre sur WhatsApp ?")) window.open(el.dataset.wa, "_blank", "noopener");
+      return route();
+    }
     if (act === "sup-devices") {
       if (!confirm("Libérer tous les appareils de ce candidat ? Il pourra se reconnecter sur son nouveau téléphone.")) return;
       const { error } = await sb.rpc("lk_admin_reset_devices", { p_user: el.dataset.uid });
@@ -2590,6 +2656,8 @@
     if (act === "rep-filter") { AD.repFilter = el.dataset.v; route(); return true; }
     if (act === "rep-set") { sb.rpc("lk_admin_set_report", { p_report: Number(el.dataset.id), p_status: el.dataset.v }).then(({ error }) => { if (error) toast(errText(error), "err"); else route(); }); return true; }
     if (/^sup-/.test(act)) { supportAction(act, el); return true; }
+    if (act === "dash-per") { AD.dashPer = Number(el.dataset.n) || 14; if (AD.dash) { AD.dash.per = AD.dashPer; dashChart(); } return true; }
+    if (act === "dev-retry") { el.disabled = true; S.deviceBlocked = false; checkDevice().then(() => { if (S.deviceBlocked) { toast("Tes appareils ne sont pas encore libérés. Réessaie dans quelques minutes.", "err"); renderDeviceBlocked(); } else { toast("Appareils libérés : bienvenue !", "ok"); route(); } }, () => { S.deviceBlocked = true; renderDeviceBlocked(); }); return true; }
     return false;
   }
 
