@@ -733,6 +733,7 @@
     examBottomNav(code, page === "revision" ? "matieres" : page === "examen" || page === "revoir" ? "quiz" : page === "annales" || page === "sujets" ? "accueil" : page);
     if (trial && (page === "documents" || page === "annales" || page === "cours" || page === "sujets")) { if (!S.data[code]) await trialView(code).catch(() => null); return trialLock(exam, page); }
     if (page === "cours" && courseOfExam(code)) {
+      if (COURSES[rest[0]] && COURSES[rest[0]].replacedBy) return go(COURSES[COURSES[rest[0]].replacedBy].base);   // anciens liens vers la Constitution 2018
       const list = coursesOfExam(code), pick = list.find((c) => c.code === rest[0]);
       if (pick) { crsUse(pick.code); return await renderCourse(rest[1]); }
       if (/^\d+$/.test(rest[0] || "")) { crsUse(list[0].code); return go(list[0].base + "/" + rest[0]); }   // anciens liens « cours/12 »
@@ -2709,7 +2710,7 @@
       to: (c) => (c && c.exam && trialOk(c.exam) ? "#/p/" + c.exam.code : "#/"),
       a: () => `Tu peux essayer chaque parcours gratuitement avant de payer :\n• Sur la page « Parcours », touche un parcours marqué « 🎁 ESSAI GRATUIT ».\n• Le parcours s'ouvre exactement comme après activation : accueil, matières, fiches, quiz, examen blanc (${TRIAL_LIM.exam} questions) et Julien – IA (${TRIAL_LIM.ia} questions par jour).\n• Une partie des questions de chaque matière est ouverte ; tout ce qui est marqué 🔒 se débloque à l'activation.\nSi ça te plaît, touche « Activer » dans le bandeau rose : paiement unique de ${jPrice()}, accès illimité.` },
     { id: "prix", t: "Prix et durée d'accès", k: ["prix", "tarif", "combien", "combien coute", "cout", "fcfa", "abonnement", "mensuel", "acces illimite", "illimite"],
-      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA et le Code pénal (texte à jour) sont offerts.` },
+      a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA, le Code pénal et la Constitution (textes à jour) sont offerts.` },
     { id: "preuve", t: "Envoyer la capture du paiement", k: ["capture", "preuve", "preuve de paiement", "screenshot", "photo du paiement", "envoyer ma preuve", "envoyer la capture"],
       a: () => `Pour envoyer la preuve de ton paiement Wave :\n• Fais une capture d'écran de la confirmation Wave.\n• Ouvre le parcours payé : touche la zone 📸 « insérer la capture » et choisis l'image dans ta galerie.\n• Touche « Envoyer ma preuve de paiement » (ou « Envoyer ma capture » si le paiement est déjà déclaré).\nSi l'envoi échoue, envoie la capture sur WhatsApp au ${jWaNum()}.` },
     { id: "attente", t: "Mon parcours n'est pas encore activé", k: ["pas active", "pas encore active", "activation", "en attente", "en verification", "valide", "validation", "toujours bloque", "pas ouvert", "verifier l activation"],
@@ -2732,7 +2733,7 @@
       to: (c) => (c && c.exam && ANN_EXAMS.includes(c.exam.code) ? jExamTo(c, "annales") : null),
       a: () => `Les annales contiennent les vrais sujets de l'examen final avec leur corrigé officiel (parcours ${ANN_EXAMS.join(" et ")}).\n• Sur l'accueil du parcours, touche « Annales de l'examen », puis choisis une session.\n• « Voir le corrigé » sous chaque question, ou « Afficher tous les corrigés ».\n• Tu peux aussi passer un sujet officiel en examen blanc : Simulateur › Épreuve › « Sujet officiel ».` },
     { id: "cours", t: "Les cours et les sujets corrigés", k: ["cours complet", "lecon", "lecons", "article", "rdg", "rsa", "rdg rsa", "reglement de discipline", "module offert", "cours police", "sujets corriges", "sujet corrige", "corrige type"],
-      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale) et Code pénal du Sénégal (texte intégral à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
+      a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale) Code pénal et Constitution du Sénégal (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
     { id: "recherche", t: "Rechercher une notion", k: ["rechercher", "recherche", "chercher une question", "trouver une question", "trouver une notion"],
       to: (c) => jExamTo(c, "recherche"), a: () => `Deux façons de retrouver une notion :\n• Onglet « Recherche » du parcours : tape un mot (ex. « réquisition ») pour voir toutes les questions qui le contiennent.\n• Ou demande-moi directement : je comprends les fautes et les abréviations, et je te propose les questions proches.` },
     { id: "documents", t: "Les documents PDF", k: ["document", "documents", "pdf", "recueil", "telecharger le recueil"],
@@ -2984,6 +2985,10 @@
       src: "droit-cp.json?v=1", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
       hint: "légitime défense, vol, viol…", sugg: ["La légitime défense", "Le vol aggravé", "Le viol", "L'association de malfaiteurs"],
       data: null, idx: null, read: null, uid: null, q: "" },
+    "DROIT-CONST": { code: "DROIT-CONST", name: "Constitution du Sénégal", full: "Constitution du 22 janvier 2001, à jour de la révision de 2023", exam: null, offered: true, ico: "🏛️",
+      src: "droit-const.json?v=1", base: "#/droit/DROIT-CONST", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CONST:" + uid,
+      hint: "Premier Ministre, libertés, Assemblée…", sugg: ["Le mandat du Président", "Le Premier Ministre", "La motion de censure", "La révision de la Constitution"],
+      data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
       base: "#/p/POLICE/cours/POLICE", unit: "Leçon", fem: true, partLabel: "Module", heroClass: "", readKey: (uid) => "crsread:POLICE:" + uid,
       hint: "infraction, flagrant délit, rébellion…", sugg: ["Éléments constitutifs de l'infraction", "La légitime défense", "Accident mortel", "Le proxénétisme"],
@@ -2992,7 +2997,8 @@
       base: "#/p/POLICE/cours/POLICE-STATUT", unit: "Article", titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:POLICE-STATUT:" + uid,
       hint: "positions, détachement, sanctions…", sugg: ["Les positions du policier", "Les sanctions disciplinaires", "La disponibilité", "Le détachement"],
       data: null, idx: null, read: null, uid: null, q: "" },
-    "POLICE-CONST": { code: "POLICE-CONST", name: "Constitution du Sénégal", full: "Loi n° 2001-03 du 22 janvier 2001 portant Constitution, modifiée", exam: "POLICE", ico: "🇸🇳",
+    /* Ancienne version (2018) : remplacée par la Constitution à jour offerte à tous (DROIT-CONST) */
+    "POLICE-CONST": { code: "POLICE-CONST", replacedBy: "DROIT-CONST", name: "Constitution du Sénégal", full: "Loi n° 2001-03 du 22 janvier 2001 portant Constitution, modifiée", exam: "POLICE", ico: "🇸🇳",
       base: "#/p/POLICE/cours/POLICE-CONST", unit: "Article", titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:POLICE-CONST:" + uid,
       hint: "Président, Assemblée nationale, libertés…", sugg: ["Durée du mandat présidentiel", "Le pouvoir judiciaire", "La révision de la Constitution", "Les libertés fondamentales"],
       data: null, idx: null, read: null, uid: null, q: "" },
@@ -3012,7 +3018,7 @@
   let CRS = COURSES["RDG-RSA"];                       // cours affiché en ce moment
   const crsUse = (code) => (CRS = COURSES[code] || COURSES["RDG-RSA"]);
   const offeredCourses = () => Object.values(COURSES).filter((c) => c.offered);
-  const coursesOfExam = (code) => Object.values(COURSES).filter((c) => c.exam === code && c.kind !== "sujets");
+  const coursesOfExam = (code) => Object.values(COURSES).filter((c) => c.exam === code && c.kind !== "sujets" && !c.replacedBy);
   const sujetsOfExam = (code) => Object.values(COURSES).find((c) => c.exam === code && c.kind === "sujets") || null;
   const courseOfExam = (code) => coursesOfExam(code)[0] || null;
   /* libellé d'une leçon : « Leçon 12 – titre » ou, pour les textes de loi et sujets, le titre seul */
