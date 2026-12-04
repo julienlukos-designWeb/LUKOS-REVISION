@@ -122,7 +122,7 @@
   const PROFILE_COLS = "id,first_name,last_name,phone,role,is_blocked,created_at";
 
   const S = {
-    session: null, profile: null, exams: [], enr: {}, payments: [], attempts: {}, exam: null,
+    session: null, profile: null, exams: [], enr: {}, payments: [], attempts: {}, exam: null, trialDone: {},
     data: {},          // data[exam] = { subjects:[], questions:[], bySubject:Map }
     authMode: "login", quiz: null, rev: null,
     act: null          // statut d'activation du compte (délai de 15 jours)
@@ -267,6 +267,12 @@
     if (pay.error && /proof_path/i.test(pay.error.message || "")) pay = await payQ("");
     if (e.error) throw e.error;
     S.enr = {}; (e.data || []).forEach((r) => (S.enr[r.exam_code] = r));
+    // essais gratuits déjà utilisés (script 15) : lecture tolérante si la table n'existe pas encore
+    S.trialDone = {};
+    if (S.profile && S.profile.role !== "admin") {
+      const td = await sb.from("lk_trial_done").select("exam_code").eq("user_id", uid);
+      if (!td.error) (td.data || []).forEach((r) => (S.trialDone[r.exam_code] = true));
+    }
     S.payments = pay.data || [];
     // délai d'activation (script comptes_expires.sql) : ignoré si le script n'est pas installé
     S.act = null;
@@ -589,11 +595,34 @@
     homeBottomNav("home");
     setTimeout(trialAnnounce, 1200);
     const name = esc(S.profile.first_name);
-    app.innerHTML = `<section class="home-hero"><div class="home-hello">Bonjour ${name}</div><p>Choisis ton parcours de révision.</p></section>
+    const resume = homeResume();
+    app.innerHTML = `<section class="home-hero"><div class="home-hello">Bonjour ${name}</div><p>${resume ? "Reprends là où tu t'es arrêté, ou choisis un parcours." : "Choisis ton parcours de révision."}</p></section>
+      ${resume}
       ${actBanner(true)}
       ${!isAdmin() && S.profile.service === null ? serviceCard() : ""}
       ${homeExamLists()}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
+  }
+  /* Carte « Reprendre » : la dernière matière révisée dans un parcours activé (position gardée sur le téléphone) */
+  function homeResume() {
+    if (!S.session || isAdmin()) return "";
+    const uid = S.session.user.id, best = { at: 0 };
+    try {
+      for (let k = 0; k < localStorage.length; k++) {
+        const key = localStorage.key(k) || "";
+        const m = key.match(/^lk:revpos:([^:]+):(\d+):(.+)$/);
+        if (!m || m[3] !== uid || !hasAccess(m[1])) continue;
+        const v = JSON.parse(localStorage.getItem(key) || "null");
+        if (v && v.at > best.at && v.i > 0 && v.i < v.n - 1) Object.assign(best, v, { code: m[1], sid: m[2] });
+      }
+    } catch (e) { return ""; }
+    const ex = best.code && examByCode(best.code);
+    if (!ex) return "";
+    const pct = Math.round(((best.i + 1) / best.n) * 100);
+    return `<section class="home-resume exam-${esc(ex.code)}" aria-label="Reprendre"><div class="hr-top"><span class="hr-lab">REPRENDRE · ${esc(ex.name)}</span><span class="hr-pct">${pct} %</span></div>
+      <b class="hr-sub">${esc(best.sn || "Ta dernière révision")}</b><small>Question ${best.i + 1} sur ${best.n}</small>
+      <div class="bar hr-bar"><i style="width:${pct}%"></i></div>
+      <div class="hr-btns"><a class="btn btn-primary" href="#/p/${esc(ex.code)}/revision/${esc(best.sid)}">Continuer</a><a class="btn btn-soft" href="#/p/${esc(ex.code)}/quiz">Quiz rapide</a></div></section>`;
   }
   /* Ordre de la page des parcours :
      1. parcours activés  2. module RDG-RSA offert (juste en dessous, bien visible)  3. parcours à activer.
@@ -602,7 +631,7 @@
     const row = (e) => `
         <button class="exam-row exam-${esc(e.code)}" data-act="open-exam" data-exam="${esc(e.code)}">
           <span class="exam-ico">${icon((EXAM_META[e.code] || {}).icon || "book", 28)}</span>
-          <span class="exam-txt"><b>${esc(e.name)}</b><small>${esc(e.full_name)}</small><span class="exam-chips">${statusBadge(e.code)}${S.offMeta[e.code] && hasAccess(e.code) ? ` <span class="badge off">📥 HORS CONNEXION</span>` : ""}${trialOk(e) ? ` <span class="badge trial">🎁 ESSAI GRATUIT</span>` : ""}</span></span>
+          <span class="exam-txt"><b>${esc(e.name)}</b><small>${esc(e.full_name)}</small><span class="exam-chips">${statusBadge(e.code)}${S.offMeta[e.code] && hasAccess(e.code) ? ` <span class="badge off">📥 HORS CONNEXION</span>` : ""}${trialOk(e) ? ` <span class="badge trial">🎁 ESSAI GRATUIT</span>` : !hasAccess(e.code) && trialUsed(e.code) ? ` <span class="badge">ESSAI UTILISÉ</span>` : ""}</span></span>
           <span class="exam-go">${icon("next", 22)}</span>
         </button>`;
     const on = S.exams.filter((e) => hasAccess(e.code)), off = S.exams.filter((e) => !hasAccess(e.code));
@@ -798,7 +827,8 @@
   }
   function revSave(r) {
     const [code, sid] = r.key.split(":");
-    LS.set(revKey(code, sid), { i: r.i, n: r.list.length, shuffled: r.shuffled, ids: r.shuffled ? r.list.map((q) => q.id) : null, at: Date.now() });
+    const sj = ((S.data[code] || {}).allSubjects || (S.data[code] || {}).subjects || []).find((x) => String(x.id) === String(sid));
+    LS.set(revKey(code, sid), { i: r.i, n: r.list.length, shuffled: r.shuffled, ids: r.shuffled ? r.list.map((q) => q.id) : null, at: Date.now(), sn: sj ? sj.name : "" });
   }
   function subjectRow(exam, d, s, i) {
     const n = (d.bySubject.get(s.id) || []).length, p = revSaved(exam.code, s.id, n);
@@ -968,13 +998,13 @@
         <label>Type de quiz</label>
         <div class="radio-cards"><label><input type="radio" name="qzMode" value="qcm" checked> QCM — 4 propositions</label><label><input type="radio" name="qzMode" value="auto"> Auto-évaluation — je me note</label></div>
         <p class="hint">QCM : choisis la bonne réponse parmi 4. Auto-évaluation : lis la question, réponds de tête, puis vérifie et indique si tu savais.</p>
-        <button class="btn btn-primary btn-block" style="margin-top:14px">Lancer le quiz</button></form></div>`;
+        ${d.trial ? `<div class="offnote" style="margin-top:12px">🎁 <b>Essai gratuit : un seul quiz de ${TRIAL_LIM.quiz} questions.</b> À la fin de ce quiz, l'essai du parcours ${esc(exam.name)} sera terminé.</div>` : ""}
+        <button class="btn btn-primary btn-block" style="margin-top:14px">${d.trial ? "Lancer mon quiz d'essai" : "Lancer le quiz"}</button></form></div>`;
   }
   function quizSizes(d) {
     const all = [10, 20, 30, 50];
     if (!d.trial) return all.map((n) => `<option ${n === 20 ? "selected" : ""}>${n}</option>`).join("");
-    const max = d.questions.length, open = all.filter((n) => n <= max);
-    const list = open.length ? open : [max];
+    const list = [Math.min(TRIAL_LIM.quiz, d.questions.length)];
     return list.map((n, k) => `<option value="${n}" ${k === list.length - 1 ? "selected" : ""}>${n}</option>`).join("") +
       all.filter((n) => !list.includes(n)).map((n) => `<option disabled>🔒 ${n} (parcours complet)</option>`).join("");
   }
@@ -1054,16 +1084,23 @@
       else toast("Résultat non enregistré : " + errText(e), "err");
     }
   }
+  /* Fin du quiz d'essai : l'essai de ce parcours est terminé (une seule fois par parcours) */
+  function trialFinish(code) {
+    if (trialUsed(code)) return;
+    S.trialDone[code] = true;
+    sb.rpc("lk_trial_finish", { p_exam: code }).then(() => {}, () => {});
+  }
   function drawQuizEnd() {
     const z = S.quiz, exam = examByCode(z.exam);
+    if (z.trial) trialFinish(z.exam);
     try { jRefresh(); } catch (e) { /* */ }
     const correct = z.items.filter((x) => x.ok).length, pct = Math.round((correct / z.items.length) * 100);
     const wrong = z.items.filter((x) => !x.ok);
     const verdict = pct >= 80 ? "Excellent travail !" : pct >= 60 ? "Bon résultat, continue ainsi." : pct >= 40 ? "Des bases solides, mais il faut réviser." : "Reprends les fiches de révision puis réessaie.";
     app.innerHTML = hero(exam, "Résultat du quiz", verdict, "Quiz") +
-      `<div class="study"><div class="card center"><div class="score-ring" style="--p:${pct}"><div>${pct}%</div></div><h2>${correct} / ${z.items.length} bonnes réponses</h2><p class="muted">${z.trial ? "🎁 Essai gratuit : ce résultat n'est pas enregistré. Avec le parcours complet, chaque quiz est ajouté à ta progression." : z.saved ? "Résultat enregistré dans ta progression." : z.pending ? "📴 Résultat gardé sur le téléphone : il sera ajouté à ta progression dès le retour d'Internet." : "Résultat non enregistré."}</p>
-      <div class="row" style="justify-content:center"><button class="btn btn-primary" data-act="qz-again">Nouveau quiz</button><a class="btn btn-ghost" href="#/p/${exam.code}">Retour au parcours</a></div></div>
-      ${wrong.length ? `<div class="card" style="margin-top:14px"><div class="row between"><h3 style="margin:0">À revoir (${wrong.length})</h3><a class="btn btn-soft btn-sm" href="#/p/${exam.code}/revoir/new">🔁 Ajoutées à « Mes questions à revoir »</a></div>${wrong.map((x) => `<div class="review-item"><b>${esc(x.q.question)}</b><div class="answer">${formatAnswer(x.q.answer)}</div></div>`).join("")}</div>` : ""}
+      `<div class="study"><div class="card center"><div class="score-ring" style="--p:${pct}"><div>${pct}%</div></div><h2>${correct} / ${z.items.length} bonnes réponses</h2><p class="muted">${z.trial ? "🎁 Ton essai gratuit du parcours " + esc(exam.name) + " est maintenant terminé. Active le parcours complet pour continuer : toutes les questions, quiz illimités et progression enregistrée." : z.saved ? "Résultat enregistré dans ta progression." : z.pending ? "📴 Résultat gardé sur le téléphone : il sera ajouté à ta progression dès le retour d'Internet." : "Résultat non enregistré."}</p>
+      <div class="row" style="justify-content:center">${z.trial ? `<a class="btn btn-primary" href="#/p/${exam.code}/activer">Activer le parcours</a><a class="btn btn-ghost" href="#/">Retour aux parcours</a>` : `<button class="btn btn-primary" data-act="qz-again">Nouveau quiz</button><a class="btn btn-ghost" href="#/p/${exam.code}">Retour au parcours</a>`}</div></div>
+      ${wrong.length ? `<div class="card" style="margin-top:14px"><div class="row between"><h3 style="margin:0">À revoir (${wrong.length})</h3>${z.trial ? "" : `<a class="btn btn-soft btn-sm" href="#/p/${exam.code}/revoir/new">🔁 Ajoutées à « Mes questions à revoir »</a>`}</div>${wrong.map((x) => `<div class="review-item"><b>${esc(x.q.question)}</b><div class="answer">${formatAnswer(x.q.answer)}</div></div>`).join("")}</div>` : ""}
       ${z.trial ? trialCta(exam, pct >= 60 ? "Continue sur ta lancée" : "Progresse avec le parcours complet") : ""}</div>`;
   }
 
@@ -1221,7 +1258,8 @@
         <p class="pay-help">L'administrateur valide ton accès, généralement dans la journée.<br>Un souci ? <a target="_blank" rel="noopener noreferrer" href="${esc(waLinkHelp(exam))}">Écris-nous sur WhatsApp</a></p>
       </form>`;
     const trial = trialOk(exam) ? `<a class="trial-card" href="#/p/${esc(exam.code)}"><span class="tc-ico" aria-hidden="true">🎁</span><span><b>${pend ? "Continuer l'essai gratuit" : "Essaie gratuitement avant de payer"}</b><small>Découvre le parcours ${esc(exam.name)} tel qu'il s'affichera après activation : fiches, quiz, examen blanc et Julien – IA.</small></span><span class="tc-go" aria-hidden="true">›</span></a>` : "";
-    app.innerHTML = `<div class="pay-wrap">${top}${actBanner(false)}${trial}${body}</div>`;
+    const used = !hasAccess(exam.code) && trialUsed(exam.code) && !pend ? `<div class="offnote">🎁 Tu as déjà utilisé ton essai gratuit du parcours ${esc(exam.name)}. Active-le pour accéder à toutes les questions, aux quiz illimités et au simulateur d'examen.</div>` : "";
+    app.innerHTML = `<div class="pay-wrap">${top}${actBanner(false)}${trial}${used}${body}</div>`;
     bindProofZone();
   }
   function waLink(exam, payId) {
@@ -1668,7 +1706,8 @@
 
   /* Statistiques d'usage */
   async function adStats(body) {
-    const [{ data: u, error }, tr] = await Promise.all([sb.rpc("lk_admin_usage"), sb.rpc("lk_admin_trial_stats").then((r) => (r.error ? null : r.data), () => null)]);
+    const [{ data: u, error }, tr, lib] = await Promise.all([sb.rpc("lk_admin_usage"), sb.rpc("lk_admin_trial_stats").then((r) => (r.error ? null : r.data), () => null),
+      sb.rpc("lk_admin_library_stats").then((r) => (r.error ? null : r.data), () => null)]);
     if (error) throw error;
     const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
     const dayLab = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }).replace(".", "");
@@ -1715,11 +1754,27 @@
       <section class="adp st-sec"><h2>Questions les plus ratées aux examens blancs</h2><p class="muted small">Au moins 2 réponses · à vérifier ou à mieux expliquer dans les fiches</p>
         ${(u.hard_questions || []).length ? `<div class="st-hq">${u.hard_questions.map((q) => `<div class="st-q"><span class="st-pct ${Number(q.pct) >= 50 ? "mid" : "low"}">${pct(q.pct)}</span><p><b>${esc(q.question)}</b><small>${esc(examName(q.exam))}${q.subject ? " · " + esc(q.subject) : ""} · ${nf(q.n)} réponse(s)</small></p></div>`).join("")}</div>` : emptyBox("Pas encore assez de réponses aux examens blancs.")}
       </section>
+      ${libStatsHtml(lib)}
       ${trialStatsHtml(tr)}
       <section class="adp st-sec" id="st-never"><h2>Activés sans quiz ni examen (${nf(nu.length)})</h2><p class="muted small">Ils ont payé ou reçu un parcours mais n'ont encore fait aucun quiz ni examen blanc. Un message peut les aider à démarrer.</p>
         ${nu.length ? `<div class="st-never">${nu.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(examName(m.exam))} · ${esc(phonePretty(m.phone))}${m.activated_at ? " · activé le " + esc(fmtDate(m.activated_at)) : ""}</small></p>${wa(m.phone) ? `<a class="btn btn-ok btn-sm" target="_blank" rel="noopener" href="https://wa.me/${wa(m.phone)}?text=${waMsg}">WhatsApp</a>` : ""}</div>`).join("")}</div>
           ${nu.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${nu.length - 20} autres</button>` : ""}` : emptyBox("Tous les membres activés ont commencé. Bravo !")}
       </section>`;
+  }
+
+  /* Bibliothèque juridique offerte : membres qui ont ouvert RDG-RSA, Code pénal, Constitution, Code de justice militaire */
+  function libStatsHtml(t) {
+    if (!t) return `<section class="adp st-sec"><h2>📚 Bibliothèque juridique offerte</h2>${emptyBox("Statistiques indisponibles : exécutez le script 15 sur Supabase.")}</section>`;
+    const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+    const pc = t.par_cours || {}, list = t.liste || [];
+    const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean);
+    const short = (k) => (LIB_META[k] || {}).short || (COURSES[k] || {}).name || k;
+    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque juridique offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire : depuis sa mise en ligne)</p>
+      <div class="adkpi st-kpi">${libs.map((c) => { const v = pc[c.code] || {}; const m = LIB_META[c.code] || {}; return `<div class="kp"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(c.code))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
+      <h3 style="margin:14px 0 6px">Qui a ouvert quoi (${nf(list.length)})</h3>
+      ${list.length ? `<div class="st-never">${list.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.days)} jour(s) · dernière ouverture le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small><span class="lib-chips">${LIB_ORDER.filter((k) => (m.courses || []).includes(k)).map((k) => `<span class="lib-chip" style="background:${(LIB_META[k] || {}).s};color:${(LIB_META[k] || {}).d}">${esc(short(k))}</span>`).join("")}</span></p></div>`).join("")}</div>
+        ${list.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${list.length - 20} autres</button>` : ""}` : emptyBox("Aucun membre n'a encore ouvert la bibliothèque.")}
+    </section>`;
   }
 
   /* Statistiques de l'essai gratuit (comptes non activés qui l'ont ouvert) */
@@ -2708,7 +2763,7 @@
       a: () => `Pour activer un parcours :\n• Sur la page « Parcours », touche le parcours voulu.\n• Envoie le montant indiqué uniquement par Wave au ${C.WAVE_NUMBER || "numéro affiché"} (bouton « Copier le numéro »).\n• Fais une capture d'écran du paiement Wave.\n• Reviens dans l'application, touche la zone 📸 pour insérer la capture, puis « Envoyer ma preuve de paiement ».\n• L'administrateur vérifie et active ton parcours, généralement dans la journée.` },
     { id: "essai", t: "L'essai gratuit", k: ["essai", "essai gratuit", "essayer", "gratuit", "gratuitement", "tester", "tester avant", "avant de payer", "demo", "apercu"],
       to: (c) => (c && c.exam && trialOk(c.exam) ? "#/p/" + c.exam.code : "#/"),
-      a: () => `Tu peux essayer chaque parcours gratuitement avant de payer :\n• Sur la page « Parcours », touche un parcours marqué « 🎁 ESSAI GRATUIT ».\n• Le parcours s'ouvre exactement comme après activation : accueil, matières, fiches, quiz, examen blanc (${TRIAL_LIM.exam} questions) et Julien – IA (${TRIAL_LIM.ia} questions par jour).\n• Une partie des questions de chaque matière est ouverte ; tout ce qui est marqué 🔒 se débloque à l'activation.\nSi ça te plaît, touche « Activer » dans le bandeau rose : paiement unique de ${jPrice()}, accès illimité.` },
+      a: () => `Tu peux essayer chaque parcours gratuitement avant de payer :\n• Sur la page « Parcours », touche un parcours marqué « 🎁 ESSAI GRATUIT ».\n• Le parcours s'ouvre exactement comme après activation : accueil, matières, fiches, quiz, examen blanc (${TRIAL_LIM.exam} questions) et Julien – IA (${TRIAL_LIM.ia} questions par jour).\n• ${TRIAL_LIM.perSubject} questions de chaque matière sont ouvertes, et tu as droit à un seul quiz d'essai de ${TRIAL_LIM.quiz} questions : à la fin de ce quiz, l'essai du parcours est terminé.\n• Tout ce qui est marqué 🔒 se débloque à l'activation.\nSi ça te plaît, touche « Activer » dans le bandeau rose : paiement unique de ${jPrice()}, accès illimité.` },
     { id: "prix", t: "Prix et durée d'accès", k: ["prix", "tarif", "combien", "combien coute", "cout", "fcfa", "abonnement", "mensuel", "acces illimite", "illimite"],
       a: () => `Chaque parcours coûte ${jPrice()} (le prix exact est affiché sur sa page).\n• C'est un paiement unique, une seule fois : pas d'abonnement mensuel.\n• Une fois activé, le parcours reste accessible sans limite de durée.\n• Chaque parcours s'active séparément.\n• Bonus : dès qu'un parcours est activé, le module RDG-RSA, le Code pénal, la Constitution et le Code de justice militaire (textes à jour) sont offerts.` },
     { id: "preuve", t: "Envoyer la capture du paiement", k: ["capture", "preuve", "preuve de paiement", "screenshot", "photo du paiement", "envoyer ma preuve", "envoyer la capture"],
@@ -2817,7 +2872,7 @@
     const appLine = `📱 <b>Un souci avec l'application ?</b> Installation, paiement, quiz, examen blanc, mot de passe… demande-moi, je t'explique pas à pas.`;
     const ex = `<br><span class="jia-ex">Exemples : « c'est quoi la MGO ? » · « comment installer l'appli sur iPhone ? »</span>`;
     if (c.mode === "guest") return `Bonjour 👋 Je suis <b>Julien – IA</b>, l'assistant de LUKOS-REVISION.<br>Je t'aide à <b>créer ton compte</b>, te <b>connecter</b>, <b>installer l'application</b> sur Android ou iPhone, retrouver ton <b>mot de passe</b> ou <b>payer ton parcours</b>.<br>Une fois ton parcours activé, je réponds aussi à toutes tes questions de cours en une seconde.`;
-    if (c.mode === "locked") return `Bonjour${n} 👋 Je suis <b>Julien – IA</b>. Le parcours <b>${esc(c.exam.name)}</b> n'est pas encore activé pour toi.<br>🎁 <b>Essaie-le gratuitement</b> : 20 questions en fiches et en quiz express, sans payer.<br>💳 Je t'explique aussi comment le <b>payer par Wave</b> et l'<b>activer</b> (paiement unique, accès illimité).<br>📚 Dès qu'il est activé, pose-moi tes questions de cours : je trouve la réponse officielle en une seconde.<br>${appLine}`;
+    if (c.mode === "locked") return `Bonjour${n} 👋 Je suis <b>Julien – IA</b>. Le parcours <b>${esc(c.exam.name)}</b> n'est pas encore activé pour toi.<br>🎁 <b>Essaie-le gratuitement</b> : ${TRIAL_LIM.perSubject} questions par matière en fiches et un quiz d'essai de ${TRIAL_LIM.quiz} questions, sans payer.<br>💳 Je t'explique aussi comment le <b>payer par Wave</b> et l'<b>activer</b> (paiement unique, accès illimité).<br>📚 Dès qu'il est activé, pose-moi tes questions de cours : je trouve la réponse officielle en une seconde.<br>${appLine}`;
     if (c.mode === "course") { const cc = COURSES[c.course]; return `Bonjour${n} 👋 Je suis <b>Julien – IA</b>, ton assistant de révision.<br>📘 <b>Pose-moi une question sur « ${esc(cc.name)} »</b> (${esc(cc.hint)}) : je trouve le passage correspondant${cc.unit === "Article" ? ", ou tape un numéro (ex. « article 25 »)" : cc.unit === "Leçon" ? ", ou tape un numéro (ex. « leçon 12 »)" : ""}.<br>${appLine}`; }
     if (c.mode === "exam" && c.trial) return `Bonjour${n} 👋 Je suis <b>Julien – IA</b>, ton assistant de révision.<br>🎁 <b>Essai gratuit du parcours ${esc(c.exam.name)}</b> : pose-moi une question de cours, je cherche la réponse officielle parmi les questions ouvertes de l'essai (${TRIAL_LIM.ia} questions par jour).<br>💳 Après activation, je cherche dans tout le parcours, sans limite.<br>${appLine}${ex}`;
     if (c.mode === "exam") return `Bonjour${n} 👋 Je suis <b>Julien – IA</b>, ton assistant de révision.<br>📚 <b>Pose-moi n'importe quelle question du parcours ${esc(c.exam.name)}</b> : je retrouve la réponse officielle en une seconde, même avec des fautes ou des abréviations (CAT, MGO, OPJ…).<br>${appLine}${ex}`;
@@ -3074,15 +3129,23 @@
     const r = await crsLoadRead(); r.ids.add(no); r.last = no;
     await idb.set(CRS.readKey(CRS.uid), { ids: [...r.ids], last: r.last });
   }
+  /* Bibliothèque juridique : une couleur propre à chaque texte (distincte des couleurs des parcours) */
+  const LIB_ORDER = ["RDG-RSA", "DROIT-CP", "DROIT-CONST", "DROIT-CJM"];
+  const LIB_META = {
+    "RDG-RSA":     { short: "RDG-RSA", sub: "Discipline générale", icon: "shield", c: "#B58700", d: "#7A5B00", s: "#FFF4D1" },
+    "DROIT-CP":    { short: "Code pénal", sub: "À jour 2026", icon: "book", c: "#C2410C", d: "#8F2F08", s: "#FDEBDD" },
+    "DROIT-CONST": { short: "Constitution", sub: "Révision 2023", icon: "flag", c: "#0E8A96", d: "#08636C", s: "#DDF4F6" },
+    "DROIT-CJM":   { short: "Justice militaire", sub: "Loi 94-44", icon: "star", c: "#5E6B1F", d: "#414A13", s: "#EEF1DB" }
+  };
   function crsHomeCard(gift) {
     const ok = crsOk(COURSES["RDG-RSA"]);
-    const card = (c, ico) => `<button class="exam-row exam-crs ${ok ? "" : "locked"}" data-act="open-course" data-course="${esc(c.code)}">
-        <span class="exam-ico">${ico}</span>
-        <span class="exam-txt"><b>${esc(c.name)}</b><small>${esc(c.full)} — ${c.offered ? "texte intégral à jour" : "cours complet"}</small><span class="exam-chips">${ok ? `<span class="badge ok">✓ INCLUS</span>` : `<span class="badge">🔒 Active un parcours pour débloquer</span>`}</span></span>
-        <span class="exam-go">${icon("next", 22)}</span>
-      </button>`;
-    return `<div class="label-up crs-label">${gift && ok ? "🎁 OFFERT AVEC TON PARCOURS" : "MODULES D'APPRENTISSAGE"}</div>
-      <div class="exam-list">${card(COURSES["RDG-RSA"], icon("shield", 28))}${offeredCourses().map((c) => card(c, `<span style="font-size:1.6rem;line-height:1">${c.ico}</span>`)).join("")}</div>`;
+    const tile = (c) => { const m = LIB_META[c.code] || { short: c.name, sub: "", icon: "book", c: "#1B3A6B", d: "#12284A", s: "#E4EAF5" };
+      return `<button class="lib-tile ${ok ? "" : "locked"}" style="--lc:${m.c};--ld:${m.d};--ls:${m.s}" data-act="open-course" data-course="${esc(c.code)}" title="${esc(c.full)}">
+        <span class="lib-ico">${icon(m.icon, 22)}</span><b>${esc(m.short)}</b><small>${esc(m.sub)}</small>
+        <span class="lib-state">${ok ? "Ouvrir ›" : "🔒 Après activation"}</span></button>`; };
+    const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean).concat(offeredCourses().filter((c) => !LIB_ORDER.includes(c.code)));
+    return `<div class="label-up crs-label lib-head"><span>BIBLIOTHÈQUE JURIDIQUE</span><span class="lib-gift">${ok ? (gift ? "🎁 Offerte avec ton parcours" : "Incluse") : "🎁 Offerte dès ton 1er parcours"}</span></div>
+      <div class="lib-grid">${libs.map(tile).join("")}</div>`;
   }
   function crsHero(title, sub, crumb) {
     const ex = CRS.exam && examByCode(CRS.exam);
@@ -3223,8 +3286,9 @@
   /* Rien n'est enregistré : c'est une découverte avant le paiement.     */
   /* ------------------------------------------------------------------ */
   /* Limites du mode essai (modifiables ici) */
-  const TRIAL_LIM = { perSubject: 3, exam: 5, ia: 5 };
-  const trialOk = (e) => !!(e && S.profile && !isAdmin() && !S.profile.is_blocked && e.is_open && !hasAccess(e.code) && !(S.enr[e.code] && S.enr[e.code].status === "suspended"));
+  const TRIAL_LIM = { perSubject: 5, quiz: 5, exam: 5, ia: 5 };
+  const trialUsed = (code) => !!(S.trialDone && S.trialDone[code]);
+  const trialOk = (e) => !!(e && S.profile && !isAdmin() && !S.profile.is_blocked && e.is_open && !hasAccess(e.code) && !trialUsed(e.code) && !(S.enr[e.code] && S.enr[e.code].status === "suspended"));
   const inTrial = (code) => !hasAccess(code) && trialOk(examByCode(code));
   /* Données de l'essai : toutes les matières du parcours (visibles), mais seulement les
      questions marquées « is_trial » (3 par matière au maximum). Même forme que loadExamData,
