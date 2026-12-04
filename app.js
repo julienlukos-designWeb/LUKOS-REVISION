@@ -2589,14 +2589,24 @@
       ${dv === null ? `<p class="msg err">Exécutez le script 16 sur Supabase.</p>` : devs.length ? devs.map((r) => `<div class="st-nrow" style="margin-top:8px"><p><b>${esc(r.name)}</b><small>${esc(phonePretty(r.phone))} · demandé le ${esc(fmtDate(r.created_at))} depuis ${esc(r.label || "un appareil")} · ${Number(r.devices || 0)} appareil(s) enregistré(s)${r.device_labels ? " : " + esc(r.device_labels) : ""}</small></p>
         <div class="row"><button class="btn btn-ok btn-sm" data-act="sup-devrel" data-id="${esc(r.id)}" data-wa="${esc(waTo(r.phone, devMsg(r)))}">Libérer</button><button class="btn btn-ghost btn-sm" data-act="sup-devno" data-id="${esc(r.id)}">Refuser</button></div></div>`).join("") : `<p class="small muted" style="margin:0">Aucune demande en attente.</p>`}</div>
       <div class="card" style="margin-bottom:14px"><h3>🔑 Demandes « mot de passe oublié » (${rows.length})</h3>
-      ${rows.length ? `<div class="table-wrap"><table class="t"><tr><th>Date</th><th>Nom indiqué</th><th>Téléphone</th><th>Compte trouvé</th><th></th></tr>${rows.map((r) => `<tr><td>${esc(fmtDate(r.created_at))}</td><td>${esc(r.given_name)}</td><td>${esc(phonePretty(r.phone))}</td><td>${r.account_name ? esc(r.account_name) : '<span class="badge bad">Aucun compte</span>'}</td><td><a class="btn btn-ok btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(waSupport(r))}">💬 WhatsApp</a> ${r.account_name ? `<button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(r.phone)}" data-name="${esc(r.account_name)}">Mot de passe provisoire</button>` : ""} <button class="btn btn-ghost btn-sm" data-act="sup-close" data-id="${r.id}">Clore</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Aucune demande en attente.</p>`}</div>
-      <div class="card"><h3>👤 Aider un candidat</h3><p class="small muted">Saisis le numéro du candidat pour lui donner un mot de passe provisoire ou libérer ses appareils (changement de téléphone).</p>
-      <form id="supForm" class="row"><input id="supPhone" inputmode="tel" placeholder="77 000 00 00" style="max-width:220px"><button class="btn btn-dark">Rechercher</button></form><div id="supRes" style="margin-top:12px"></div></div>
+      ${rows.length ? `<div class="table-wrap"><table class="t"><tr><th>Date</th><th>Nom indiqué</th><th>Téléphone</th><th>Compte trouvé</th><th></th></tr>${rows.map((r) => `<tr><td>${esc(fmtDate(r.created_at))}</td><td>${esc(r.given_name)}</td><td>${esc(phonePretty(r.phone))}</td><td>${r.account_name ? esc(r.account_name) : `<span class="badge bad">Aucun compte à ce numéro</span><div class="sup-sugg small" data-name="${esc(r.given_name)}" data-to="${esc(r.phone)}"><span class="muted">Recherche par nom…</span></div>`}</td><td><a class="btn btn-ok btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(waSupport(r))}">💬 WhatsApp</a> ${r.account_name ? `<button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(r.phone)}" data-name="${esc(r.account_name)}">Mot de passe provisoire</button>` : ""} <button class="btn btn-ghost btn-sm" data-act="sup-close" data-id="${r.id}">Clore</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Aucune demande en attente.</p>`}</div>
+      <div class="card"><h3>👤 Aider un candidat</h3><p class="small muted">Saisis le <b>numéro</b> ou le <b>nom</b> du candidat (avec ou sans parcours actif) pour lui donner un mot de passe provisoire ou libérer ses appareils.</p>
+      <form id="supForm" class="row"><input id="supPhone" placeholder="77 000 00 00 ou nom" style="max-width:260px"><button class="btn btn-dark">Rechercher</button></form><div id="supRes" style="margin-top:12px"></div></div>
       <div id="supOut"></div>`;
+    document.querySelectorAll(".sup-sugg").forEach(async (box) => {
+      const found = await supFindByName(box.dataset.name);
+      box.innerHTML = found.length ? `<div class="muted" style="margin-top:6px">Compte(s) au nom proche :</div>${supMatchList(found, box.dataset.to)}` : `<span class="muted">Aucun compte au nom proche : la personne n'est peut-être pas inscrite.</span>`;
+    });
     document.getElementById("supForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const phone = phoneNormalize(document.getElementById("supPhone").value), out = document.getElementById("supRes");
-      if (!phone) { out.innerHTML = `<p class="msg err">Numéro invalide.</p>`; return; }
+      const raw = document.getElementById("supPhone").value, phone = phoneNormalize(raw), out = document.getElementById("supRes");
+      if (!phone) {
+        if (!/[a-zà-ÿ]{3,}/i.test(raw)) { out.innerHTML = `<p class="msg err">Saisis un numéro valide ou au moins 3 lettres du nom.</p>`; return; }
+        out.innerHTML = `<p class="muted small">Recherche…</p>`;
+        const found = await supFindByName(raw);
+        out.innerHTML = found.length ? supMatchList(found, "") : `<p class="msg err">Aucun compte à ce nom.</p>`;
+        return;
+      }
       const { data: u, error: e3 } = await sb.rpc("lk_admin_find_user", { p_phone: phone });
       if (e3) { out.innerHTML = `<p class="msg err">${esc(errText(e3))}</p>`; return; }
       const x = Array.isArray(u) ? u[0] : u;
@@ -2605,15 +2615,32 @@
         <div class="row"><button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(x.phone)}" data-name="${esc(x.full_name)}">Mot de passe provisoire</button><button class="btn btn-ghost btn-sm" data-act="sup-devices" data-uid="${esc(x.id)}">Libérer les appareils</button></div></div>`;
     });
   }
+  /* Recherche de comptes par nom (admin) : utile quand le membre écrit avec un autre numéro que celui de son compte */
+  async function supFindByName(text) {
+    const words = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3).slice(0, 4);
+    if (!words.length) return [];
+    const cond = words.map((w) => `first_name.ilike.%${w}%,last_name.ilike.%${w}%`).join(",");
+    const { data, error } = await sb.from("profiles").select("id,first_name,last_name,phone,role").or(cond).neq("role", "admin").limit(40);
+    if (error || !data) return [];
+    const norm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return data.map((u) => ({ u, sc: words.filter((w) => norm(u.first_name + " " + u.last_name).includes(w)).length }))
+      .sort((a, b) => b.sc - a.sc).slice(0, 5).map((x) => Object.assign({ score: x.sc }, x.u));
+  }
+  function supMatchList(list, to) {
+    return list.map((u) => { const name = ((u.first_name || "") + " " + (u.last_name || "")).trim();
+      return `<div class="row between" style="margin-top:6px;gap:8px"><div><b>${esc(name)}</b> <span class="muted">· compte ${esc(phonePretty(u.phone))}</span></div>
+        <div class="row"><button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(u.phone)}" data-name="${esc(name)}" data-to="${esc(to || u.phone)}">Mot de passe provisoire</button><button class="btn btn-ghost btn-sm" data-act="sup-devices" data-uid="${esc(u.id)}">Libérer les appareils</button></div></div>`; }).join("");
+  }
   async function supportAction(act, el) {
     if (act === "sup-reset") {
       if (!confirm("Créer un mot de passe provisoire pour " + el.dataset.name + " ? L'ancien mot de passe ne fonctionnera plus.")) return;
       const { data, error } = await sb.rpc("lk_admin_reset_password", { p_phone: el.dataset.phone });
       if (error) return toast(errText(error), "err");
       const pass = typeof data === "string" ? data : (data && data.temp_password) || "";
-      const msg = "Bonjour " + el.dataset.name + ", voici ton mot de passe provisoire LUKOS-REVISION : " + pass + "\nConnecte-toi avec ton numéro et ce mot de passe : l'application te demandera ensuite d'en choisir un nouveau.";
+      const to = el.dataset.to || el.dataset.phone, other = to.replace(/\D/g, "").slice(-9) !== el.dataset.phone.replace(/\D/g, "").slice(-9);
+      const msg = "Bonjour " + el.dataset.name + ", voici ton mot de passe provisoire LUKOS-REVISION : " + pass + "\n" + (other ? "⚠️ Ton compte est enregistré au numéro " + phonePretty(el.dataset.phone) + " : connecte-toi avec CE numéro et ce mot de passe." : "Connecte-toi avec ton numéro et ce mot de passe") + " L'application te demandera ensuite d'en choisir un nouveau.";
       const out = document.getElementById("supOut") || document.getElementById("adminBody");
-      out.insertAdjacentHTML("afterbegin", `<div class="card" style="margin:14px 0;border:2px solid #1e9e5a"><h3>✅ Mot de passe provisoire : <span style="font-family:monospace;font-size:1.3rem">${esc(pass)}</span></h3><p class="small">Pour ${esc(el.dataset.name)} · ${esc(phonePretty(el.dataset.phone))}</p><a class="btn btn-ok" target="_blank" rel="noopener noreferrer" href="https://wa.me/${esc(el.dataset.phone.replace(/\D/g, ""))}?text=${encodeURIComponent(msg)}">Envoyer par WhatsApp</a></div>`);
+      out.insertAdjacentHTML("afterbegin", `<div class="card" style="margin:14px 0;border:2px solid #1e9e5a"><h3>✅ Mot de passe provisoire : <span style="font-family:monospace;font-size:1.3rem">${esc(pass)}</span></h3><p class="small">Pour ${esc(el.dataset.name)} · ${esc(phonePretty(el.dataset.phone))}</p><a class="btn btn-ok" target="_blank" rel="noopener noreferrer" href="https://wa.me/${esc(to.replace(/\D/g, ""))}?text=${encodeURIComponent(msg)}">Envoyer par WhatsApp${other ? " (au " + esc(phonePretty(to)) + ")" : ""}</a></div>`);
       return;
     }
     if (act === "sup-close") { await sb.rpc("lk_admin_close_password_request", { p_id: Number(el.dataset.id) }); return route(); }
