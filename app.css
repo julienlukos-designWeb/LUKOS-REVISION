@@ -643,3 +643,21 @@ html.has-inst-bar main{padding-top:72px}
   .dsh-card{padding:14px;border-radius:18px}
   .dsh-mgrid{grid-template-columns:1fr 1fr}
 }
+
+/* ===== Bienvenue après activation d'un parcours (04/12/2026) ===== */
+.wel-overlay{position:fixed;inset:0;z-index:95;background:rgba(8,20,40,.72);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);animation:up .2s ease}
+.wel-box{position:relative;overflow:hidden;background:#fff;border-radius:26px;padding:26px 20px 14px;max-width:440px;width:100%;max-height:calc(100vh - 32px);overflow-y:auto;text-align:center;box-shadow:0 8px 0 var(--acc),0 24px 50px rgba(0,0,0,.35);animation:wel-pop .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes wel-pop{from{transform:scale(.85);opacity:0}}
+.wel-badge{width:72px;height:72px;margin:0 auto 10px;border-radius:22px;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 -6px 0 var(--acc-d),0 8px 18px color-mix(in srgb,var(--acc) 35%,transparent)}
+.wel-kicker{margin:0;font-size:.74rem;font-weight:800;letter-spacing:.12em;color:var(--acc-d)}
+.wel-box h2{margin:4px 0 6px;font-size:1.35rem;line-height:1.25}
+.wel-sub{color:var(--muted);font-size:.92rem;margin:0 0 14px}
+.wel-list{list-style:none;margin:0 0 16px;padding:12px 14px;background:var(--acc-soft);border-radius:16px;text-align:left;display:flex;flex-direction:column;gap:10px}
+.wel-list li{display:flex;gap:10px;align-items:flex-start;font-size:.9rem;line-height:1.35}
+.wel-list svg{color:var(--acc-d);flex:none;margin-top:1px}
+.wel-later{display:block;margin:6px auto 0;background:none;border:0;color:var(--muted);font:inherit;font-size:.85rem;text-decoration:underline;padding:10px;cursor:pointer}
+.wel-confetti{position:absolute;inset:0;pointer-events:none}
+.wel-confetti i{position:absolute;top:-12px;left:calc(var(--i) * 5.6%);width:8px;height:12px;border-radius:2px;background:var(--gold);opacity:0;animation:wel-fall 1.8s ease-in calc(var(--i) * 60ms) 1 forwards}
+.wel-confetti i:nth-child(3n){background:var(--acc)}.wel-confetti i:nth-child(4n){background:#13804A}.wel-confetti i:nth-child(5n){background:#F28C1E}
+@keyframes wel-fall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(320px) rotate(540deg)}}
+@media (prefers-reduced-motion:reduce){.wel-box,.wel-confetti i{animation:none}.wel-confetti{display:none}}

@@ -104,7 +104,10 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M5 12v9h14v-9"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6 1 6-1.5S14 4 12 8z"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>'
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>'
   };
   const icon = (k, w) => IC(ICONS[k], w);
   const EXAM_META = {
@@ -602,6 +605,48 @@
       ${!isAdmin() && S.profile.service === null ? serviceCard() : ""}
       ${homeExamLists()}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
+    setTimeout(showWelcome, 400);
+  }
+  /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
+     tout de suite si l'application est ouverte (vérification automatique toutes les 30 s), sinon à la prochaine ouverture. */
+  const welKey = (code) => "welcome:" + code + ":" + (S.session ? S.session.user.id : "");
+  function welcomePending() {
+    if (!S.session || !S.profile || isAdmin()) return [];
+    const recent = Date.now() - 7 * 864e5;
+    return S.exams.filter((e) => { const r = S.enr[e.code];
+      return r && r.status === "active" && hasAccess(e.code) && r.activated_at && new Date(r.activated_at).getTime() >= recent && !LS.get(welKey(e.code)); });
+  }
+  function showWelcome() {
+    if (document.getElementById("welOverlay") || exRunning()) return;
+    const list = welcomePending(); if (!list.length) return;
+    const ex = list[0], first = esc((S.profile.first_name || "").split(" ")[0]);
+    const libs = LIB_ORDER.map((k) => (LIB_META[k] || {}).short).filter(Boolean).join(", ");
+    const box = document.createElement("div");
+    box.id = "welOverlay"; box.className = "wel-overlay";
+    box.innerHTML = `<div class="wel-box exam-${esc(ex.code)}" role="dialog" aria-modal="true" aria-labelledby="welT">
+      <div class="wel-confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join("")}</div>
+      <div class="wel-badge">${icon("check", 34)}</div>
+      <p class="wel-kicker">PARCOURS ACTIVÉ</p>
+      <h2 id="welT">Bienvenue dans le parcours ${esc(ex.name)}${first ? ", " + first : ""} !</h2>
+      <p class="wel-sub">Ton paiement est validé. Tout est débloqué, sans limite de temps.</p>
+      <ul class="wel-list">
+        <li>${icon("book", 20)}<span><b>Toutes les questions</b> de toutes les matières, en fiches</span></li>
+        <li>${icon("bolt", 20)}<span><b>Quiz illimités</b> et <b>simulateur d'examen</b> noté sur 20</span></li>
+        <li>${icon("download", 20)}<span><b>Hors connexion</b> : le parcours se télécharge sur ton téléphone</span></li>
+        <li>${icon("shield", 20)}<span><b>Bibliothèque juridique offerte</b> : ${esc(libs)}</span></li>
+        <li>${icon("chat", 20)}<span><b>Julien – IA</b> répond à tes questions de cours</span></li>
+      </ul>
+      <a class="btn btn-primary btn-block wel-go" href="#/p/${esc(ex.code)}" data-act="wel-close" data-code="${esc(ex.code)}">Commencer à réviser</a>
+      <button type="button" class="wel-later" data-act="wel-close" data-code="${esc(ex.code)}">Plus tard</button></div>`;
+    document.body.appendChild(box);
+    document.documentElement.classList.add("inst-lock");
+    const go = box.querySelector(".wel-go"); if (go) go.focus();
+  }
+  function closeWelcome(code) {
+    if (code) LS.set(welKey(code), Date.now());
+    const o = document.getElementById("welOverlay"); if (o) o.remove();
+    document.documentElement.classList.remove("inst-lock");
+    if (welcomePending().length) setTimeout(showWelcome, 600);   // plusieurs parcours validés d'un coup
   }
   /* Carte « Reprendre » : la dernière matière révisée dans un parcours activé (position gardée sur le téléphone) */
   function homeResume() {
@@ -734,6 +779,7 @@
       if (opened.length) {
         toast("🎉 Ton parcours " + opened.map((x) => x.name).join(", ") + " est activé ! Accès complet et illimité.", "ok");
         setTimeout(prefetchOffline, 1500);
+        setTimeout(showWelcome, 900);
       } else if (refused.length) toast("Ton paiement pour " + refused.map((x) => examName(x.exam_code)).join(", ") + " a été refusé. Le motif est affiché sur la page du parcours.", "err");
       // on ne coupe pas un quiz ou un examen en cours : la page se met à jour à la prochaine navigation
       const p0 = parts();
@@ -2638,7 +2684,7 @@
       if (error) return toast(errText(error), "err");
       const pass = typeof data === "string" ? data : (data && data.temp_password) || "";
       const to = el.dataset.to || el.dataset.phone, other = to.replace(/\D/g, "").slice(-9) !== el.dataset.phone.replace(/\D/g, "").slice(-9);
-      const msg = "Bonjour " + el.dataset.name + ", voici ton mot de passe provisoire LUKOS-REVISION : " + pass + "\n" + (other ? "⚠️ Ton compte est enregistré au numéro " + phonePretty(el.dataset.phone) + " : connecte-toi avec CE numéro et ce mot de passe." : "Connecte-toi avec ton numéro et ce mot de passe") + " L'application te demandera ensuite d'en choisir un nouveau.";
+      const msg = "Bonjour " + el.dataset.name + ", voici ton mot de passe provisoire LUKOS-REVISION : " + pass + "\n" + (other ? "⚠️ Ton compte est enregistré au numéro " + phonePretty(el.dataset.phone) + " : connecte-toi avec CE numéro et ce mot de passe." : "Connecte-toi avec ton numéro et ce mot de passe.") + " L'application te demandera ensuite d'en choisir un nouveau.";
       const out = document.getElementById("supOut") || document.getElementById("adminBody");
       out.insertAdjacentHTML("afterbegin", `<div class="card" style="margin:14px 0;border:2px solid #1e9e5a"><h3>✅ Mot de passe provisoire : <span style="font-family:monospace;font-size:1.3rem">${esc(pass)}</span></h3><p class="small">Pour ${esc(el.dataset.name)} · ${esc(phonePretty(el.dataset.phone))}</p><a class="btn btn-ok" target="_blank" rel="noopener noreferrer" href="https://wa.me/${esc(to.replace(/\D/g, ""))}?text=${encodeURIComponent(msg)}">Envoyer par WhatsApp${other ? " (au " + esc(phonePretty(to)) + ")" : ""}</a></div>`);
       return;
@@ -2683,6 +2729,7 @@
     if (act === "rep-filter") { AD.repFilter = el.dataset.v; route(); return true; }
     if (act === "rep-set") { sb.rpc("lk_admin_set_report", { p_report: Number(el.dataset.id), p_status: el.dataset.v }).then(({ error }) => { if (error) toast(errText(error), "err"); else route(); }); return true; }
     if (/^sup-/.test(act)) { supportAction(act, el); return true; }
+    if (act === "wel-close") { closeWelcome(el.dataset.code); return true; }
     if (act === "dash-per") { AD.dashPer = Number(el.dataset.n) || 14; if (AD.dash) { AD.dash.per = AD.dashPer; dashChart(); } return true; }
     if (act === "dev-retry") { el.disabled = true; S.deviceBlocked = false; checkDevice().then(() => { if (S.deviceBlocked) { toast("Tes appareils ne sont pas encore libérés. Réessaie dans quelques minutes.", "err"); renderDeviceBlocked(); } else { toast("Appareils libérés : bienvenue !", "ok"); route(); } }, () => { S.deviceBlocked = true; renderDeviceBlocked(); }); return true; }
     return false;
