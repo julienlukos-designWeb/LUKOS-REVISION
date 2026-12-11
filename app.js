@@ -3224,7 +3224,12 @@
         base: "#/p/" + ex + "/cours/" + ex + "-ROLES", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:" + ex + "-ROLES:" + uid,
         hint: "désertion, délit de fuite, forains…", sugg: ["Rôle en cas de délit de fuite", "Rôle en matière de désertion", "Mission de la gendarmerie mobile", "Rôle du gendarme de permanence"],
         data: null, idx: null, read: null, uid: null, q: "" }
-    }), {})
+    }), {}),
+    /* Cours de préparation au DQEG (Gendarme Ibrahima Leye), classé par matière et par bimestre */
+    "DQEG-PREPA": { code: "DQEG-PREPA", name: "Préparation DQEG", full: "Cours du Gendarme Ibrahima Leye, matière par matière", exam: "DQEG", ico: "🎓",
+      src: "dqeg-prepa.json?v=1", base: "#/p/DQEG/cours/DQEG-PREPA", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:DQEG-PREPA:" + uid,
+      hint: "tentative, garde à vue, désertion…", sugg: ["La tentative punissable", "Durée de la garde à vue", "La désertion", "Comment rédiger un rapport"],
+      data: null, idx: null, read: null, uid: null, q: "" }
   };
   let CRS = COURSES["RDG-RSA"];                       // cours affiché en ce moment
   const crsUse = (code) => (CRS = COURSES[code] || COURSES["RDG-RSA"]);
