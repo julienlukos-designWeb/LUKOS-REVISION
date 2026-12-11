@@ -633,7 +633,7 @@
         <li>${icon("book", 20)}<span><b>Toutes les questions</b> de toutes les matières, en fiches</span></li>
         <li>${icon("bolt", 20)}<span><b>Quiz illimités</b> et <b>simulateur d'examen</b> noté sur 20</span></li>
         <li>${icon("download", 20)}<span><b>Hors connexion</b> : le parcours se télécharge sur ton téléphone</span></li>
-        <li>${icon("shield", 20)}<span><b>Bibliothèque juridique offerte</b> : ${esc(libs)}</span></li>
+        <li>${icon("shield", 20)}<span><b>Bibliothèque offerte</b> : ${esc(libs)}</span></li>
         <li>${icon("chat", 20)}<span><b>Julien – IA</b> répond à tes questions de cours</span></li>
       </ul>
       <a class="btn btn-primary btn-block wel-go" href="#/p/${esc(ex.code)}" data-act="wel-close" data-code="${esc(ex.code)}">Commencer à réviser</a>
@@ -1856,12 +1856,12 @@
 
   /* Bibliothèque juridique offerte : membres qui ont ouvert RDG-RSA, Code pénal, Constitution, Code de justice militaire */
   function libStatsHtml(t) {
-    if (!t) return `<section class="adp st-sec"><h2>📚 Bibliothèque juridique offerte</h2>${emptyBox("Statistiques indisponibles : exécutez le script 15 sur Supabase.")}</section>`;
+    if (!t) return `<section class="adp st-sec"><h2>📚 Bibliothèque offerte</h2>${emptyBox("Statistiques indisponibles : exécutez le script 15 sur Supabase.")}</section>`;
     const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
     const pc = t.par_cours || {}, list = t.liste || [];
     const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean);
     const short = (k) => (LIB_META[k] || {}).short || (COURSES[k] || {}).name || k;
-    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque juridique offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire : depuis sa mise en ligne)</p>
+    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne)</p>
       <div class="adkpi st-kpi">${libs.map((c) => { const v = pc[c.code] || {}; const m = LIB_META[c.code] || {}; return `<div class="kp"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(c.code))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
       <h3 style="margin:14px 0 6px">Qui a ouvert quoi (${nf(list.length)})</h3>
       ${list.length ? `<div class="st-never">${list.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.days)} jour(s) · dernière ouverture le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small><span class="lib-chips">${LIB_ORDER.filter((k) => (m.courses || []).includes(k)).map((k) => `<span class="lib-chip" style="background:${(LIB_META[k] || {}).s};color:${(LIB_META[k] || {}).d}">${esc(short(k))}</span>`).join("")}</span></p></div>`).join("")}</div>
@@ -3292,7 +3292,7 @@
     await idb.set(CRS.readKey(CRS.uid), { ids: [...r.ids], last: r.last });
   }
   /* Bibliothèque juridique : une couleur propre à chaque texte (distincte des couleurs des parcours) */
-  const LIB_ORDER = ["RDG-RSA", "DROIT-CP", "DROIT-CONST", "DROIT-CJM"];
+  const LIB_ORDER = ["RDG-RSA", "DROIT-CP", "DROIT-CONST", "DROIT-CJM", "CULTURE-GEN"];
   const LIB_META = {
     "RDG-RSA":     { short: "RDG-RSA", sub: "Discipline générale", icon: "shield", c: "#B58700", d: "#7A5B00", s: "#FFF4D1" },
     "DROIT-CP":    { short: "Code pénal", sub: "À jour 2026", icon: "book", c: "#C2410C", d: "#8F2F08", s: "#FDEBDD" },
