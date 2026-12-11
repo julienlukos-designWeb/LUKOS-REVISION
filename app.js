@@ -1848,9 +1848,6 @@
           ${(u.top_members || []).length ? `<ol class="st-top">${u.top_members.map((m, i) => `<li><span class="st-rank r${i < 3 ? i + 1 : 0}">${i + 1}</span><p><b>${esc(m.name)}</b><small>${m.service ? esc(serviceLabel(m.service)) + " · " : ""}${nf(m.quiz)} quiz · ${nf(m.exams)} examen(s) · ${nf(m.days)} jour(s) actif(s)</small></p></li>`).join("")}</ol>` : emptyBox("Pas encore assez de données.")}
         </section>
       </div>
-      <section class="adp st-sec"><h2>Questions les plus ratées aux examens blancs</h2><p class="muted small">Au moins 2 réponses · à vérifier ou à mieux expliquer dans les fiches</p>
-        ${(u.hard_questions || []).length ? `<div class="st-hq">${u.hard_questions.map((q) => `<div class="st-q"><span class="st-pct ${Number(q.pct) >= 50 ? "mid" : "low"}">${pct(q.pct)}</span><p><b>${esc(q.question)}</b><small>${esc(examName(q.exam))}${q.subject ? " · " + esc(q.subject) : ""} · ${nf(q.n)} réponse(s)</small></p></div>`).join("")}</div>` : emptyBox("Pas encore assez de réponses aux examens blancs.")}
-      </section>
       ${libStatsHtml(lib)}
       ${trialStatsHtml(tr)}
       <section class="adp st-sec" id="st-never"><h2>Activés sans quiz ni examen (${nf(nu.length)})</h2><p class="muted small">Ils ont payé ou reçu un parcours mais n'ont encore fait aucun quiz ni examen blanc. Un message peut les aider à démarrer.</p>
