@@ -3213,7 +3213,18 @@
     "POLICE-SUJETS": { code: "POLICE-SUJETS", name: "Sujets corrigés Police", full: "Dissertation, rapports et correspondances administratives", exam: "POLICE", ico: "✍️", kind: "sujets",
       base: "#/p/POLICE/sujets", unit: "Sujet", titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:POLICE-SUJETS:" + uid,
       hint: "grève, flagrant délit, positions…", sugg: ["Les positions du policier", "Rapport sur un vol à la tire", "Note de service", "Découverte de cadavre"],
-      data: null, idx: null, read: null, uid: null, q: "" }
+      data: null, idx: null, read: null, uid: null, q: "" },
+    /* Mémos de révision Gendarmerie : un exemplaire par parcours (DAP-…, DQEG-…) pour respecter la règle d'accès de course_lessons */
+    ...["DAP", "DQEG"].reduce((o, ex) => Object.assign(o, {
+      [ex + "-DISTINCTION"]: { code: ex + "-DISTINCTION", name: "Bibliothèque de la distinction", full: "Les notions à ne pas confondre, classées par matière", exam: ex, ico: "⚖️",
+        base: "#/p/" + ex + "/cours/" + ex + "-DISTINCTION", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:" + ex + "-DISTINCTION:" + uid,
+        hint: "OPJ et OPJM, vol et escroquerie, récidive…", sugg: ["OPJ et OPJM", "Escroquerie, vol et abus de confiance", "Délit manqué et délit impossible", "Attroupement et attroupement séditieux"],
+        data: null, idx: null, read: null, uid: null, q: "" },
+      [ex + "-ROLES"]: { code: ex + "-ROLES", name: "Mémoire des rôles et missions", full: "Rôle de la gendarmerie, matière par matière, et missions des unités", exam: ex, ico: "🛡️",
+        base: "#/p/" + ex + "/cours/" + ex + "-ROLES", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:" + ex + "-ROLES:" + uid,
+        hint: "désertion, délit de fuite, forains…", sugg: ["Rôle en cas de délit de fuite", "Rôle en matière de désertion", "Mission de la gendarmerie mobile", "Rôle du gendarme de permanence"],
+        data: null, idx: null, read: null, uid: null, q: "" }
+    }), {})
   };
   let CRS = COURSES["RDG-RSA"];                       // cours affiché en ce moment
   const crsUse = (code) => (CRS = COURSES[code] || COURSES["RDG-RSA"]);
