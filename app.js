@@ -3189,6 +3189,11 @@
       src: "droit-cjm.json?v=1", base: "#/droit/DROIT-CJM", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CJM:" + uid,
       hint: "désertion, insoumission, refus d'obéissance…", sugg: ["La désertion à l'intérieur", "L'ordre de poursuite", "Le refus d'obéissance", "La zone coupée"],
       data: null, idx: null, read: null, uid: null, q: "" },
+    /* Culture générale : commune à tous les parcours, ouverte dès qu'un parcours est activé (fichier JSON du site) */
+    "CULTURE-GEN": { code: "CULTURE-GEN", name: "Culture générale", full: "Sénégal, Afrique, monde, sport, culture et actualités, à jour décembre 2026", exam: null, offered: true, ico: "🌍",
+      src: "culture-generale.json?v=1", base: "#/droit/CULTURE-GEN", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:CULTURE-GEN:" + uid,
+      hint: "Premier ministre, CEDEAO, JOJ, CAN…", sugg: ["Le Premier ministre", "La CEDEAO", "Les JOJ Dakar 2026", "La CAN 2025"],
+      data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
       base: "#/p/POLICE/cours/POLICE", unit: "Leçon", fem: true, partLabel: "Module", heroClass: "", readKey: (uid) => "crsread:POLICE:" + uid,
       hint: "infraction, flagrant délit, rébellion…", sugg: ["Éléments constitutifs de l'infraction", "La légitime défense", "Accident mortel", "Le proxénétisme"],
@@ -3292,7 +3297,8 @@
     "RDG-RSA":     { short: "RDG-RSA", sub: "Discipline générale", icon: "shield", c: "#B58700", d: "#7A5B00", s: "#FFF4D1" },
     "DROIT-CP":    { short: "Code pénal", sub: "À jour 2026", icon: "book", c: "#C2410C", d: "#8F2F08", s: "#FDEBDD" },
     "DROIT-CONST": { short: "Constitution", sub: "Révision 2023", icon: "flag", c: "#0E8A96", d: "#08636C", s: "#DDF4F6" },
-    "DROIT-CJM":   { short: "Justice militaire", sub: "Loi 94-44", icon: "star", c: "#5E6B1F", d: "#414A13", s: "#EEF1DB" }
+    "DROIT-CJM":   { short: "Justice militaire", sub: "Loi 94-44", icon: "star", c: "#5E6B1F", d: "#414A13", s: "#EEF1DB" },
+    "CULTURE-GEN": { short: "Culture générale", sub: "À jour déc. 2026", icon: "idea", c: "#6D28D9", d: "#4C1D95", s: "#EDE7FB" }
   };
   function crsHomeCard(gift) {
     const ok = crsOk(COURSES["RDG-RSA"]);
@@ -3301,7 +3307,7 @@
         <span class="lib-ico">${icon(m.icon, 22)}</span><b>${esc(m.short)}</b><small>${esc(m.sub)}</small>
         <span class="lib-state">${ok ? "Ouvrir ›" : "🔒 Après activation"}</span></button>`; };
     const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean).concat(offeredCourses().filter((c) => !LIB_ORDER.includes(c.code)));
-    return `<div class="label-up crs-label lib-head"><span>BIBLIOTHÈQUE JURIDIQUE</span><span class="lib-gift">${ok ? (gift ? "🎁 Offerte avec ton parcours" : "Incluse") : "🎁 Offerte dès ton 1er parcours"}</span></div>
+    return `<div class="label-up crs-label lib-head"><span>BIBLIOTHÈQUE</span><span class="lib-gift">${ok ? (gift ? "🎁 Offerte avec ton parcours" : "Incluse") : "🎁 Offerte dès ton 1er parcours"}</span></div>
       <div class="lib-grid">${libs.map(tile).join("")}</div>`;
   }
   function crsHero(title, sub, crumb) {
