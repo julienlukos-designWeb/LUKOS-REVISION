@@ -383,6 +383,7 @@
       if (S.offline && p[0] === "admin") { app.innerHTML = `<div class="card center"><h2>Hors connexion</h2><p>L'administration nécessite une connexion Internet.</p><a class="btn btn-primary" href="#/">Retour</a></div>`; return; }
       if (p[0] === "p" && examByCode(p[1])) return await renderExam(p[1], p[2] || "accueil", p.slice(3));
       if (p[0] === "cours") { crsUse("RDG-RSA"); track("RDG-RSA", "cours"); return await renderCourse(p[1]); }
+      if (p[0] === "culture") { crsUse("CULTURE-GEN"); return await renderCgq(); }
       if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); track(p[1], "cours"); return await renderCourse(p[2]); }
       if (p[0] === "profil") return renderProfile();
       if (p[0] === "suggestions") return await renderSuggestions();
@@ -601,11 +602,13 @@
     const resume = homeResume();
     app.innerHTML = `<section class="home-hero"><div class="home-hello">Bonjour ${name}</div><p>${resume ? "Reprends là où tu t'es arrêté, ou choisis un parcours." : "Choisis ton parcours de révision."}</p></section>
       ${resume}
+      ${qdjSlot()}
       ${actBanner(true)}
       ${!isAdmin() && S.profile.service === null ? serviceCard() : ""}
       ${homeExamLists()}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
     setTimeout(showWelcome, 400);
+    qdjFill();
   }
   /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
      tout de suite si l'application est ouverte (vérification automatique toutes les 30 s), sinon à la prochaine ouverture. */
@@ -851,6 +854,7 @@
         <a class="action a-violet ${d.trial ? "locked" : ""}" href="#/p/${exam.code}/documents"><i>${icon("file", 24)}</i><b>Documents</b><small>PDF de référence</small></a>
       </div>
       ${isAdmin() ? "" : goalCard(exam)}
+      ${d.trial || isAdmin() ? "" : progCard(exam, d)}
       ${reviewBanner(exam)}
       ${ANN_EXAMS.includes(exam.code) ? `<a class="ex-banner ann-banner" href="#/p/${exam.code}/annales"><span class="ex-ico" aria-hidden="true">📜</span><span><b>Annales de l'examen</b><small>Les vrais sujets de l'examen ${esc(exam.name)} avec leur corrigé officiel${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       ${courseOfExam(exam.code) ? `<a class="ex-banner crs-banner" href="#/p/${exam.code}/cours"><span class="ex-ico" aria-hidden="true">📘</span><span><b>${coursesOfExam(exam.code).length > 1 ? coursesOfExam(exam.code).length + " cours à lire" : "Cours complet"}</b><small>${esc(coursesOfExam(exam.code).map((c) => c.name).join(" · "))} — avec ta progression${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
@@ -879,7 +883,8 @@
     const n = (d.bySubject.get(s.id) || []).length, p = revSaved(exam.code, s.id, n);
     if (d.trial && !n) return `<div class="subject locked"><div class="num">${i + 1}</div><div class="info"><b>${esc(s.name)}</b><span>🔒 Se débloque à l'activation du parcours</span></div><a class="btn btn-ghost btn-sm" href="#/p/${exam.code}/activer">🔒 Débloquer</a></div>`;
     if (d.trial) return `<div class="subject"><div class="num">${i + 1}</div><div class="info"><b>${esc(s.name)}</b><span>🎁 ${n} question${n > 1 ? "s" : ""} offerte${n > 1 ? "s" : ""} · 🔒 la suite après activation${p ? ` · <b>arrêté à la question ${p.i + 1}</b>` : ""}</span></div><a class="btn btn-primary btn-sm" href="#/p/${exam.code}/revision/${s.id}">${p ? "Reprendre" : "Réviser"}</a></div>`;
-    return `<div class="subject"><div class="num">${i + 1}</div><div class="info"><b>${esc(s.name)}</b><span>${n} question${n > 1 ? "s" : ""}${p ? ` · <b>arrêté à la question ${p.i + 1}</b>` : ""}</span></div><a class="btn btn-primary btn-sm" href="#/p/${exam.code}/revision/${s.id}">${p ? "Reprendre" : "Réviser"}</a></div>`;
+    const sv = seenPct(exam.code, d.bySubject.get(s.id) || []);
+    return `<div class="subject"><div class="num">${i + 1}</div><div class="info"><b>${esc(s.name)}</b><span>${n} question${n > 1 ? "s" : ""} · ${sv} % vu${p ? ` · <b>arrêté à la question ${p.i + 1}</b>` : ""}</span></div><a class="btn btn-primary btn-sm" href="#/p/${exam.code}/revision/${s.id}">${p ? "Reprendre" : "Réviser"}</a></div>`;
   }
   function renderSubjects(exam, d) {
     app.innerHTML = hero(exam, "Matières", d.trial ? d.subjects.length + " matières · " + d.questions.length + " questions ouvertes dans l'essai gratuit." : d.questions.length + " questions réparties dans " + d.subjects.length + " matières.", "Matières") +
@@ -955,7 +960,7 @@
   const REV_PAGE = 10;
   function revCount(r, exam, i) {                       // compte une fiche lue une seule fois par séance
     if (r.seen.has(i)) return;
-    r.seen.add(i); trackActivity(1); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1);
+    r.seen.add(i); trackActivity(1); if (r.list[i]) seenAdd(exam.code, r.list[i].id); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1);
   }
   function revItem(r, exam, subject, i) {
     const q = r.list[i], open = r.open.has(i);
@@ -1018,7 +1023,7 @@
       if (TTS.on || TTS.auto) ttsStop();
       r.show = r.mode === "fiche" && r.open.has(r.i);
     }
-    if (act === "rev-toggle") { r.show = !r.show; if (r.show) { trackActivity(1); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1); } }
+    if (act === "rev-toggle") { r.show = !r.show; if (r.show) { trackActivity(1); if (r.list[r.i]) seenAdd(exam.code, r.list[r.i].id); LS.set("fiches:" + exam.code, (LS.get("fiches:" + exam.code, 0) || 0) + 1); } }
     if (act === "rev-next" && r.i < r.list.length - 1) { r.i++; r.show = false; if (TTS.on && !TTS.auto) ttsStop(); }
     if (act === "rev-prev" && r.i > 0) { r.i--; r.show = false; if (TTS.on && !TTS.auto) ttsStop(); }
     if (TTS.auto && (act === "rev-next" || act === "rev-prev")) r.show = true;
@@ -1111,7 +1116,7 @@
   }
   /* réponse donnée : compteur du jour + liste « À revoir » */
   function quizLearn(z, it) {
-    trackActivity(1);
+    trackActivity(1); seenAdd(z.exam, it.q.id);
     if (!it.ok) srsAdd(z.exam, it.q);
     else if (srsHas(it.q.id)) srsAnswer(it.q.id, true);
   }
@@ -2735,6 +2740,145 @@
     return false;
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* Progression : questions déjà vues, par parcours (gardé sur le téléphone) */
+  /* ------------------------------------------------------------------ */
+  const SEEN = {};
+  function seenSet(code) { if (!SEEN[code]) SEEN[code] = new Set(LS.get("seen:" + code, []) || []); return SEEN[code]; }
+  function seenAdd(code, id) {
+    if (!code || id == null || isAdmin()) return;
+    const s = seenSet(code); if (s.has(id)) return;
+    s.add(id);
+    clearTimeout(seenAdd.t);
+    seenAdd.t = setTimeout(() => { for (const c in SEEN) LS.set("seen:" + c, [...SEEN[c]]); }, 600);
+  }
+  function seenPct(code, list) {
+    if (!list || !list.length) return 0;
+    const s = seenSet(code); let n = 0;
+    for (const q of list) if (s.has(q.id)) n++;
+    return Math.round(n * 100 / list.length);
+  }
+  function progCard(exam, d) {
+    if (!d.questions.length) return "";
+    const s = seenSet(exam.code), vu = d.questions.filter((q) => s.has(q.id)).length, pct = Math.round(vu * 100 / d.questions.length);
+    const rows = d.subjects.map((sj) => { const l = d.bySubject.get(sj.id) || []; return { sj, n: l.length, p: seenPct(exam.code, l) }; }).filter((x) => x.n);
+    const todo = rows.filter((x) => x.p < 100).sort((a, b) => a.p - b.p)[0];
+    return `<div class="card prog-card"><div class="row between"><b>📈 Ma progression dans le programme</b><span><b>${pct} %</b> vu</span></div>
+      <div class="bar" style="margin:8px 0"><i style="width:${pct}%"></i></div>
+      <p class="small muted" style="margin:0">${vu} question${vu > 1 ? "s" : ""} vue${vu > 1 ? "s" : ""} sur ${d.questions.length} (réponse affichée en révision ou question faite en quiz).${todo ? ` À travailler en priorité : <b>${esc(todo.sj.name)}</b> (${todo.p} %).` : " 🎉 Tout le programme a été vu au moins une fois !"}</p>
+      <details style="margin-top:8px"><summary class="small"><b>Voir par matière</b></summary>
+      ${rows.map((x) => `<a href="#/p/${exam.code}/revision/${x.sj.id}" style="display:block;margin:10px 0;color:inherit;text-decoration:none"><div class="row between small"><span>${esc(x.sj.name)}</span><b>${x.p} %</b></div><div class="bar" style="height:6px"><i style="width:${x.p}%"></i></div></a>`).join("")}
+      </details></div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Culture générale : quiz QCM et question du jour (culture-quiz.json) */
+  /* ------------------------------------------------------------------ */
+  const CGQ = { data: null };
+  const cgqOk = () => !!COURSES["CULTURE-GEN"] && crsOk(COURSES["CULTURE-GEN"]);
+  async function cgqLoad() {
+    if (CGQ.data) return CGQ.data;
+    let rows = null;
+    if (!S.offline) {
+      try { const r = await fetch("culture-quiz.json?v=1", { cache: "no-cache" }); if (r.ok) { rows = await r.json(); if (rows && rows.length) await idb.set("cgquiz", rows); } } catch (e) { rows = null; }
+    }
+    if (!rows || !rows.length) rows = await idb.get("cgquiz");
+    if (!rows || !rows.length) throw new Error("Le quiz de culture générale n'est pas encore sur ce téléphone. Connecte-toi une fois à Internet pour le télécharger.");
+    CGQ.data = rows; return rows;
+  }
+  async function renderCgq() {
+    homeBottomNav("home"); document.body.className = "crs-page";
+    if (!cgqOk()) {
+      app.innerHTML = `${crsHero("Quiz de culture générale", "Ouvert à tous les membres ayant au moins un parcours activé.", "Quiz")}<div class="card center crs-lock"><div style="font-size:2.6rem">🔒</div><h2>Réservé aux membres actifs</h2><p>Ce quiz s'ouvre <b>gratuitement</b> dès que tu as au moins un parcours activé.</p><a class="btn btn-primary" href="#/">Activer un parcours</a></div>`;
+      return;
+    }
+    if (S.cgq && !S.cgq.finished) return drawCgq();
+    if (S.cgq && S.cgq.finished) return drawCgqEnd();
+    app.innerHTML = `<div class="center-load"><div class="spinner"></div><p>Chargement du quiz…</p></div>`;
+    const rows = await cgqLoad();
+    const themes = [...new Set(rows.map((x) => x.t))];
+    const hist = LS.get("cgq:hist", []) || [];
+    app.innerHTML = crsHero("Quiz de culture générale", rows.length + " questions sur le Sénégal, l'Afrique, le monde, le sport et l'actualité.", "Quiz") +
+      `<div class="card study"><form id="cgqForm">
+        <label for="cgTh">Thème</label><select id="cgTh"><option value="">Tous les thèmes (${rows.length} questions)</option>${themes.map((t) => `<option value="${esc(t)}">${esc(t)} (${rows.filter((x) => x.t === t).length})</option>`).join("")}</select>
+        <label for="cgN">Nombre de questions</label><select id="cgN">${[10, 20, 30].map((n) => `<option ${n === 10 ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <p class="hint">Choisis la bonne réponse parmi 4. Après chaque réponse, tu vois la bonne réponse et, si besoin, une explication. Pour réviser avant, ouvre les <a href="${COURSES["CULTURE-GEN"].base}">fiches de culture générale</a>.</p>
+        <button class="btn btn-primary btn-block" style="margin-top:14px">Lancer le quiz</button></form></div>
+      ${hist.length ? `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 8px">Mes derniers quiz</h3><div class="table-wrap"><table class="t"><tr><th>Date</th><th>Thème</th><th>Score</th></tr>${hist.slice(0, 8).map((h) => `<tr><td>${esc(new Date(h.at).toLocaleDateString("fr-FR"))}</td><td>${esc(h.t || "Tous les thèmes")}</td><td><b>${h.ok}/${h.n}</b></td></tr>`).join("")}</table></div></div>` : ""}`;
+  }
+  function startCgq(ev) {
+    ev.preventDefault();
+    const rows = CGQ.data || []; if (!rows.length) return toast("Quiz indisponible pour le moment.", "err");
+    const t = document.getElementById("cgTh").value, n = Number(document.getElementById("cgN").value) || 10;
+    const pool = t ? rows.filter((x) => x.t === t) : rows;
+    const items = shuffle(pool).slice(0, Math.min(n, pool.length)).map((q) => ({ q, options: shuffle([q.a].concat(q.w)), chosen: null, ok: null }));
+    S.cgq = { t, items, i: 0, finished: false };
+    track("CULTURE-GEN", "quiz");
+    drawCgq(); window.scrollTo(0, 0);
+  }
+  function drawCgq() {
+    const z = S.cgq, it = z.items[z.i];
+    if (z.finished) return drawCgqEnd();
+    const answered = it.chosen !== null, score = z.items.filter((x) => x.ok).length;
+    app.innerHTML = crsHero("Quiz de culture générale", "Question " + (z.i + 1) + " sur " + z.items.length + " · score actuel " + score, "Quiz") +
+      `<div class="study"><div class="bar" style="margin-bottom:14px"><i style="width:${((z.i + 1) / z.items.length) * 100}%"></i></div>
+      <article class="qcard"><div class="qmeta"><span class="badge acc">${esc(it.q.t)}</span><span class="muted small">${z.i + 1} / ${z.items.length}</span></div>
+      <div class="qtext">${esc(it.q.q)}</div>
+      <div class="choices">${it.options.map((o, k) => { let cls = "choice"; if (answered) { if (o === it.q.a) cls += " good"; else if (k === it.chosen) cls += " bad"; }
+        return `<button class="${cls}" data-act="cg-pick" data-k="${k}" ${answered ? "disabled" : ""}><span class="letter">${"ABCD"[k]}</span><span class="ctext">${esc(o)}</span></button>`; }).join("")}</div>
+      ${answered ? `<div class="feedback ${it.ok ? "ok" : "bad"}">${it.ok ? "✓ Bonne réponse !" : "✗ La bonne réponse est : " + esc(it.q.a)}</div>${it.q.e ? `<div class="answer">${esc(it.q.e)}</div>` : ""}` : ""}</article>
+      <div class="nav-q"><button class="btn btn-ghost" data-act="cg-quit">Abandonner</button>${answered ? `<button class="btn btn-primary" data-act="cg-next">${z.i < z.items.length - 1 ? "Question suivante →" : "Voir mon résultat"}</button>` : ""}</div></div>`;
+  }
+  function drawCgqEnd() {
+    const z = S.cgq, ok = z.items.filter((x) => x.ok).length, pct = Math.round(ok * 100 / z.items.length), wrong = z.items.filter((x) => !x.ok);
+    if (!z.saved) { const h = LS.get("cgq:hist", []) || []; h.unshift({ at: Date.now(), t: z.t, n: z.items.length, ok }); LS.set("cgq:hist", h.slice(0, 20)); z.saved = true; }
+    const verdict = pct >= 80 ? "Excellent, ta culture générale est solide !" : pct >= 60 ? "Bon résultat, continue ainsi." : pct >= 40 ? "Pas mal, relis les fiches pour progresser." : "Relis les fiches de culture générale puis réessaie.";
+    app.innerHTML = crsHero("Résultat du quiz", verdict, "Quiz") +
+      `<div class="study"><div class="card center"><div class="score-ring" style="--p:${pct}"><div>${pct}%</div></div><h2>${ok} / ${z.items.length} bonnes réponses</h2>
+      <div class="row" style="justify-content:center"><button class="btn btn-primary" data-act="cg-again">Nouveau quiz</button><a class="btn btn-ghost" href="${COURSES["CULTURE-GEN"].base}">Lire les fiches</a></div></div>
+      ${wrong.length ? `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 8px">À retenir (${wrong.length})</h3>${wrong.map((x) => `<div class="review-item"><b>${esc(x.q.q)}</b><div class="answer">${esc(x.q.a)}${x.q.e ? "<br><small>" + esc(x.q.e) + "</small>" : ""}</div></div>`).join("")}</div>` : ""}</div>`;
+  }
+  function cgqAction(act, el) {
+    if (act === "cg-again") { S.cgq = null; return route(); }
+    const z = S.cgq; if (!z) return;
+    const it = z.items[z.i];
+    if (act === "cg-pick" && it.chosen === null) { it.chosen = Number(el.dataset.k); it.ok = it.options[it.chosen] === it.q.a; trackActivity(1); }
+    if (act === "cg-next") { if (z.i < z.items.length - 1) z.i++; else z.finished = true; }
+    if (act === "cg-quit") { if (!confirm("Abandonner ce quiz ?")) return; S.cgq = null; return route(); }
+    drawCgq(); window.scrollTo(0, 0);
+  }
+
+  /* ----- Question du jour : la même pour tout le monde, une par jour, sur la page d'accueil ----- */
+  const dayNo = (s) => Math.floor(new Date(s + "T12:00:00").getTime() / 86400000);
+  function seeded(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+  function qdjSlot() { return cgqOk() ? `<section class="card qdj" id="qdj" aria-label="Question du jour"><p class="muted small center">Chargement de la question du jour…</p></section>` : ""; }
+  async function qdjFill() {
+    const box = document.getElementById("qdj"); if (!box) return;
+    let rows; try { rows = await cgqLoad(); } catch (e) { box.remove(); return; }
+    const t = today(), dn = dayNo(t), q = rows[(dn * 37) % rows.length];
+    const rnd = seeded(dn), opts = [q.a].concat(q.w);
+    for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+    const st = LS.get("qdj", {}) || {}, done = st.date === t ? st : null;
+    const serie = st.date === t || st.date === qdjYesterday() ? (st.streak || 0) : 0;
+    box.dataset.id = q.id;
+    box.innerHTML = `<div class="row between"><span class="label-up" style="margin:0">❓ QUESTION DU JOUR</span>${serie ? `<span class="small"><b>🔥 ${serie} jour${serie > 1 ? "s" : ""}</b> d'affilée</span>` : ""}</div>
+      <div class="qtext" style="margin-top:6px">${esc(q.q)}</div>
+      <div class="choices">${opts.map((o, k) => { let cls = "choice"; if (done) { if (o === q.a) cls += " good"; else if (k === done.k) cls += " bad"; }
+        return `<button class="${cls}" data-act="qdj-pick" data-k="${k}" data-ok="${o === q.a ? 1 : 0}" ${done ? "disabled" : ""}><span class="letter">${"ABCD"[k]}</span><span class="ctext">${esc(o)}</span></button>`; }).join("")}</div>
+      ${done ? `<div class="feedback ${done.ok ? "ok" : "bad"}">${done.ok ? "✓ Bravo, bonne réponse !" : "✗ La bonne réponse est : " + esc(q.a)}</div>${q.e ? `<p class="small muted">${esc(q.e)}</p>` : ""}
+        <div class="row between" style="margin-top:8px"><span class="small muted">Nouvelle question demain.</span><a class="btn btn-soft btn-sm" href="#/culture/quiz">Faire un quiz →</a></div>` : `<p class="small muted" style="margin:8px 0 0">Une question de culture générale par jour : réponds pour garder ta série.</p>`}`;
+  }
+  function qdjYesterday() { const d = new Date(); d.setDate(d.getDate() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function qdjPick(el) {
+    const t = today(), st = LS.get("qdj", {}) || {};
+    if (st.date === t) return;
+    const streakN = st.date === qdjYesterday() ? (st.streak || 0) + 1 : 1;
+    LS.set("qdj", { date: t, k: Number(el.dataset.k), ok: el.dataset.ok === "1", streak: streakN, best: Math.max(streakN, st.best || 0) });
+    trackActivity(1); track("CULTURE-GEN", "quiz");
+    qdjFill();
+  }
+
   /* ------------------------------------------------------------------ */
   /* Événements (délégation, aucun gestionnaire inline)                 */
   /* ------------------------------------------------------------------ */
@@ -2759,6 +2903,8 @@
       if (act === "ad-proof") return openProof(el);
       if (act.startsWith("rev-")) return revAction(act, el);
       if (act === "qz-again") { S.quiz = null; return route(); }
+      if (act.startsWith("cg-")) return cgqAction(act, el);
+      if (act === "qdj-pick") return qdjPick(el);
       if (act === "ex-again") { if (exRunning()) return; S.exam = null; return route(); }
       if (act === "exs-self") return exSelf(el);
       if (act.startsWith("ex-")) return exAction(act, el);
@@ -2796,7 +2942,7 @@
   document.addEventListener("change", (ev) => { const el = ev.target; if (el.matches && el.matches('select[data-act="ad-enr"]')) setEnrollment(el); });
   document.addEventListener("submit", (ev) => {
     const id = ev.target.id;
-    const map = { loginForm: doLogin, signupForm: doSignup, quizForm: startQuiz, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
+    const map = { loginForm: doLogin, signupForm: doSignup, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
     if (map[id]) return map[id](ev);
     if (ev.target.dataset.examForm) { ev.preventDefault(); saveExam(ev.target); }
   });
@@ -3350,6 +3496,7 @@
     app.innerHTML = `${crsHero(crsTitle(), CRS.full + " — " + n + " " + Up)}
       <div class="card crs-prog"><div class="row between"><b>Ta progression</b><span>${done} / ${n} ${Up} ${CRS.fem ? "lues" : "lus"}</span></div><div class="bar"><i style="width:${pct}%"></i></div>
         ${resume ? `<a class="btn btn-primary btn-block" href="${CRS.base}/${resume.article_no}">${done ? "Reprendre" : "Commencer"} : ${esc(crsLabel(resume.article_no, resume.title))}</a>` : ""}</div>
+      ${CRS.code === "CULTURE-GEN" ? `<a class="ex-banner ann-banner" href="#/culture/quiz"><span class="ex-ico" aria-hidden="true">🎯</span><span><b>Quiz de culture générale</b><small>QCM tirés des fiches, par thème ou tout mélangé, avec la bonne réponse expliquée</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       <div class="card crs-search"><input id="crsQ" type="search" placeholder="🔎 Rechercher dans le cours (ex. ${esc(CRS.hint)})" value="${esc(CRS.q)}" aria-label="Rechercher dans le cours"><div id="crsRes"></div></div>
       <div class="crs-parts">${html}</div>
       <div class="tip">${icon("info", 22)}<span>Une question ? Ouvre <b>Julien – IA</b> : il cherche la réponse dans tout le cours et t'indique ${U === "Article" ? "l'article" : U === "Sujet" ? "le sujet" : U === "Partie" ? "la partie" : "la leçon"}.</span></div>`;
