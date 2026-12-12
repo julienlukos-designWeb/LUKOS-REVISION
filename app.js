@@ -793,7 +793,7 @@
   }
   setInterval(() => { if (document.visibilityState === "visible") checkActivation(false); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkActivation(true); });
-  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "annales", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche" };
+  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "annales", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche", incontournables: "revision" };
   async function renderExam(code, page, rest) {
     const exam = examByCode(code);
     document.body.className = "exam-" + code;
@@ -808,7 +808,7 @@
       if (page === "activer" || page === "essai") return go("#/p/" + code);
       if (TRACK_KIND[page]) track(code, TRACK_KIND[page]);
     }
-    examBottomNav(code, page === "revision" ? "matieres" : page === "examen" || page === "revoir" ? "quiz" : page === "annales" || page === "sujets" ? "accueil" : page);
+    examBottomNav(code, page === "revision" ? "matieres" : page === "examen" || page === "revoir" ? "quiz" : page === "annales" || page === "sujets" || page === "incontournables" ? "accueil" : page);
     if (trial && (page === "documents" || page === "annales" || page === "cours" || page === "sujets")) { if (!S.data[code]) await trialView(code).catch(() => null); return trialLock(exam, page); }
     if (page === "cours" && courseOfExam(code)) {
       if (COURSES[rest[0]] && COURSES[rest[0]].replacedBy) return go(COURSES[COURSES[rest[0]].replacedBy].base);   // anciens liens vers la Constitution 2018
@@ -829,6 +829,7 @@
     if (page === "documents") return await renderDocuments(exam);
     if (page === "annales") return await renderAnnales(exam, d, rest[0]);
     if (page === "revoir") { S.rv = null; return renderReview(exam, d); }   // chaque visite = nouvelle séance
+    if (page === "incontournables") return renderInc(exam, d);
     return await renderExamHome(exam, d);
   }
 
@@ -855,6 +856,7 @@
       </div>
       ${isAdmin() ? "" : goalCard(exam)}
       ${d.trial || isAdmin() ? "" : progCard(exam, d)}
+      ${incBanner(exam, d)}
       ${reviewBanner(exam)}
       ${ANN_EXAMS.includes(exam.code) ? `<a class="ex-banner ann-banner" href="#/p/${exam.code}/annales"><span class="ex-ico" aria-hidden="true">📜</span><span><b>Annales de l'examen</b><small>Les vrais sujets de l'examen ${esc(exam.name)} avec leur corrigé officiel${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       ${courseOfExam(exam.code) ? `<a class="ex-banner crs-banner" href="#/p/${exam.code}/cours"><span class="ex-ico" aria-hidden="true">📘</span><span><b>${coursesOfExam(exam.code).length > 1 ? coursesOfExam(exam.code).length + " cours à lire" : "Cours complet"}</b><small>${esc(coursesOfExam(exam.code).map((c) => c.name).join(" · "))} — avec ta progression${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
@@ -924,7 +926,8 @@
   /* Badges d'une question : « Nouveau 2026-2027 », « Mis à jour 2026-2027 », « Tombé en 2021 »… */
   function qTags(q) {
     const t = Array.isArray(q && q.tags) ? q.tags : [];
-    return t.map((x) => `<span class="badge ${/^Tombé/.test(x) ? "warn" : "ok"}">${/^Tombé/.test(x) ? "🎯 " : /^Mis à jour/.test(x) ? "🔄 " : "🆕 "}${esc(x)}</span>`).join("");
+    return t.map((x) => `<span class="badge ${/^Tombé/.test(x) ? "warn" : "ok"}">${/^Tombé/.test(x) ? "🎯 " : /^Mis à jour/.test(x) ? "🔄 " : "🆕 "}${esc(x)}</span>`).join("") +
+      (q && impHas(q.id) ? `<span class="badge imp-badge">⭐ Susceptible de tomber</span>` : "");
   }
   function drawRevision(exam, subject) {
     const r = S.rev;
@@ -949,7 +952,7 @@
         <div class="row" style="margin-top:14px;position:relative"><button class="btn ${r.show ? "btn-ghost" : "btn-primary"}" data-act="rev-toggle">${r.show ? "Masquer la réponse" : "Afficher la réponse"}</button>
         <button class="btn btn-ghost btn-sm" data-act="rev-shuffle">${r.shuffled ? "Ordre normal" : "Mélanger"}</button><button class="btn btn-ghost btn-sm" data-act="rev-mode">☰ Voir en liste</button></div>
         <div class="row tools-row" style="position:relative">${listenBtn()}${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts-auto">${TTS.auto ? "⏹ Arrêter la lecture continue" : "🎧 Lecture continue"}</button>` : ""}
-          <button class="btn btn-ghost btn-sm" data-act="srs-toggle">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
+          <button class="btn btn-ghost btn-sm" data-act="srs-toggle">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${impBtn(q, exam.code)}${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
       </article>
       <div class="nav-q"><button class="btn btn-ghost" data-act="rev-prev" ${r.i === 0 ? "disabled" : ""}>← Précédente</button><button class="btn btn-primary" data-act="rev-next" ${r.i >= r.list.length - 1 ? "disabled" : ""}>Suivante →</button></div>
       <p class="hint center">Astuce : flèches ← → pour naviguer, barre d'espace pour afficher la réponse.</p>
@@ -969,7 +972,7 @@
       <div class="qtext">${esc(q.question)}</div>
       ${open ? `<div class="answer">${formatAnswer(q.answer)}</div>` : ""}
       <div class="row" style="margin-top:12px;position:relative"><button class="btn ${open ? "btn-ghost" : "btn-primary"} btn-sm" data-act="rev-one" data-i="${i}">${open ? "Masquer la réponse" : "Afficher la réponse"}</button>
-        ${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts" data-i="${i}">${TTS.on ? "⏹ Arrêter" : "🔊 Écouter"}</button>` : ""}<button class="btn btn-ghost btn-sm" data-act="srs-toggle" data-i="${i}">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
+        ${ttsOk() ? `<button class="btn btn-ghost btn-sm" data-act="tts" data-i="${i}">${TTS.on ? "⏹ Arrêter" : "🔊 Écouter"}</button>` : ""}<button class="btn btn-ghost btn-sm" data-act="srs-toggle" data-i="${i}">${srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"}</button>${impBtn(q, exam.code)}${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div>
     </article>`;
   }
   function drawRevisionList(exam, subject) {
@@ -1043,7 +1046,7 @@
     if (!d.questions.length) { app.innerHTML = hero(exam, "Quiz " + exam.name, "Entraîne-toi et mesure ta progression.", "Quiz") + emptyBox("Le quiz sera disponible dès que les questions de ce parcours seront publiées."); return; }
     app.innerHTML = hero(exam, "Quiz " + exam.name, "Entraîne-toi et mesure ta progression.", "Quiz") +
       `<div class="card study"><form id="quizForm">
-        <label for="qzSub">Matière</label><select id="qzSub"><option value="">Toutes les matières (${d.questions.length} questions${d.trial ? " ouvertes" : ""})</option>${d.subjects.map((s) => { const n = (d.bySubject.get(s.id) || []).length; return n ? `<option value="${s.id}">${esc(s.name)} (${n})</option>` : `<option disabled>🔒 ${esc(s.name)} (après activation)</option>`; }).join("")}</select>
+        <label for="qzSub">Matière</label><select id="qzSub"><option value="">Toutes les matières (${d.questions.length} questions${d.trial ? " ouvertes" : ""})</option>${d.subjects.map((s) => { const n = (d.bySubject.get(s.id) || []).length; return n ? `<option value="${s.id}">${esc(s.name)} (${n})</option>` : `<option disabled>🔒 ${esc(s.name)} (après activation)</option>`; }).join("")}${incOpts(d)}</select>
         <label for="qzNum">Nombre de questions</label><select id="qzNum">${quizSizes(d)}</select>
         <label>Type de quiz</label>
         <div class="radio-cards"><label><input type="radio" name="qzMode" value="qcm" checked> QCM — 4 propositions</label><label><input type="radio" name="qzMode" value="auto"> Auto-évaluation — je me note</label></div>
@@ -1064,7 +1067,8 @@
     const sid = document.getElementById("qzSub").value;
     const n = Number(document.getElementById("qzNum").value) || 20;
     const mode = (document.querySelector('input[name="qzMode"]:checked') || {}).value === "auto" ? "auto" : "qcm";
-    const pool = sid ? (d.bySubject.get(Number(sid)) || []) : d.questions;
+    const inc = /^inc:/.test(sid) ? incPool(d, sid.slice(4)) : null;   // sélection « Incontournables »
+    const pool = inc || (sid ? (d.bySubject.get(Number(sid)) || []) : d.questions);
     if (!pool.length) return toast("Aucune question disponible pour cette sélection.", "err");
     const items = shuffle(pool).slice(0, Math.min(n, pool.length)).map((q) => {
       let options = null;
@@ -1076,7 +1080,7 @@
       }
       return { q, options, chosen: null, ok: null, shown: false };
     });
-    S.quiz = { exam: code, subjectId: sid ? Number(sid) : null, mode, items, i: 0, finished: false, saved: false, trial: !!d.trial };
+    S.quiz = { exam: code, subjectId: sid && !inc ? Number(sid) : null, mode, items, i: 0, finished: false, saved: false, trial: !!d.trial };
     drawQuiz();
   }
   function drawQuiz() {
@@ -1101,7 +1105,7 @@
     app.innerHTML = hero(exam, "Quiz " + exam.name, (z.mode === "qcm" ? "QCM" : "Auto-évaluation") + " — question " + (z.i + 1) + " sur " + z.items.length + " · score actuel " + score, "Quiz") +
       `<div class="study"><div class="bar" style="margin-bottom:14px"><i style="width:${((z.i + 1) / z.items.length) * 100}%"></i></div>
       <article class="qcard">${watermark()}<div class="qmeta"><span class="row" style="gap:6px"><span class="badge acc">${esc(subj)}</span>${qTags(it.q)}</span><span class="muted small">${z.i + 1} / ${z.items.length}</span></div>
-      <div class="qtext">${esc(it.q.question)}</div>${body}${answered ? `<div class="row" style="margin-top:10px;position:relative">${reportBtn("question", it.q.id, z.exam, it.q.question, it.q.answer)}</div>` : ""}</article>
+      <div class="qtext">${esc(it.q.question)}</div>${body}${answered ? `<div class="row" style="margin-top:10px;position:relative">${impBtn(it.q, z.exam)}${reportBtn("question", it.q.id, z.exam, it.q.question, it.q.answer)}</div>` : ""}</article>
       <div class="nav-q"><button class="btn btn-ghost" data-act="qz-quit">Abandonner</button>${answered ? `<button class="btn btn-primary" data-act="qz-next">${z.i < z.items.length - 1 ? "Question suivante →" : "Voir mon résultat"}</button>` : ""}</div></div>`;
   }
   async function quizAction(act, el) {
@@ -1699,7 +1703,7 @@
     st.textContent = ".rj-live{display:inline-flex;align-items:center;gap:7px;font-weight:800;color:#13804a}.rj-live i{width:10px;height:10px;border-radius:50%;background:#16a34a;animation:rjp 1.6s infinite}@keyframes rjp{0%{box-shadow:0 0 0 0 rgba(22,163,74,.55)}70%{box-shadow:0 0 0 9px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}@media (prefers-reduced-motion:reduce){.rj-live i{animation:none}}.rj-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:14px 0;padding:14px 16px;border-radius:16px;background:#ecfdf3;border:1px solid #a6f4c5;color:#0b3a22;text-decoration:none}.rj-strip>span:nth-child(2){flex:1;min-width:220px}.rj-strip>b{color:#13804a;white-space:nowrap}.rj-strip.bk-warn{background:#fff7e6;border-color:#f5c26b;color:#7a4b00}.rj-strip.bk-warn>b{color:#9a5b00}.rj-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.rj-head .row{gap:8px}.rj-row p small{display:block;margin-top:2px}.rj-row .badge{margin-left:4px}.rj-ex{display:grid;gap:8px}.rj-exr{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#f5f8ff;border:1px solid #e3e8f0}.rj-exr small{color:#5b6b82}#rjQ{margin:10px 0}";
     document.head.appendChild(st);
   })();
-  const RJ_PAGES = { accueil: "Accueil", matieres: "Matières", revision: "Révision", quiz: "Quiz", examen: "Examen blanc", recherche: "Recherche", documents: "Documents", annales: "Annales", cours: "Cours", sujets: "Sujets corrigés", revoir: "À revoir", activer: "Paiement", essai: "Essai gratuit" };
+  const RJ_PAGES = { accueil: "Accueil", matieres: "Matières", revision: "Révision", quiz: "Quiz", examen: "Examen blanc", recherche: "Recherche", documents: "Documents", annales: "Annales", cours: "Cours", sujets: "Sujets corrigés", revoir: "À revoir", activer: "Paiement", essai: "Essai gratuit", incontournables: "Incontournables" };
   const rjPage = (pg) => {
     if (!pg) return "—";
     const [a, b] = String(pg).split("/");
@@ -2398,7 +2402,7 @@
       <div class="qtext">${esc(q.question)}</div>
       ${r.show ? `<div class="answer">${formatAnswer(q.answer)}</div><div class="row" style="margin-top:14px;position:relative"><button class="btn btn-ok" data-act="rv-ans" data-v="1">✓ Je savais</button><button class="btn btn-bad" data-act="rv-ans" data-v="0">✗ À revoir</button></div>`
         : `<button class="btn btn-primary" style="margin-top:12px;position:relative" data-act="rv-show">Afficher la réponse</button>`}
-      <div class="row" style="margin-top:10px;position:relative">${listenBtn()}${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div></article></div>`;
+      <div class="row" style="margin-top:10px;position:relative">${listenBtn()}${impBtn(q, exam.code)}${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div></article></div>`;
   }
   function reviewAction(act, el) {
     const r = S.rv; if (!r) return;
@@ -2727,6 +2731,8 @@
     if (act === "rv-show" || act === "rv-ans") { reviewAction(act, el); return true; }
     if (act === "srs-toggle") { const p = parts(), q = S.rev && S.rev.list[el.dataset.i != null ? Number(el.dataset.i) : S.rev.i]; if (q) { if (srsHas(q.id)) { srsRemove(q.id); toast("Retirée de tes questions à revoir."); } else { srsAdd(p[1], q); toast("Ajoutée à tes questions à revoir.", "ok"); } el.textContent = srsHas(q.id) ? "🔁 Dans « À revoir » ✓" : "🔁 À revoir"; } return true; }
     if (act === "goal-edit") { const f = document.getElementById("goalForm"); if (f) f.hidden = !f.hidden; return true; }
+    if (act === "imp-toggle") { impClick(el); return true; }
+    if (act === "inc-f" || act === "inc-one" || act === "inc-quiz") { incAction(act, el); return true; }
     if (act === "forgot") { S.authMode = "forgot"; renderForgot(); return true; }
     if (act === "rep-filter") { AD.repFilter = el.dataset.v; route(); return true; }
     if (act === "rep-set") { sb.rpc("lk_admin_set_report", { p_report: Number(el.dataset.id), p_status: el.dataset.v }).then(({ error }) => { if (error) toast(errText(error), "err"); else route(); }); return true; }
@@ -2767,6 +2773,92 @@
       <details style="margin-top:8px"><summary class="small"><b>Voir par matière</b></summary>
       ${rows.map((x) => `<a href="#/p/${exam.code}/revision/${x.sj.id}" style="display:block;margin:10px 0;color:inherit;text-decoration:none"><div class="row between small"><span>${esc(x.sj.name)}</span><b>${x.p} %</b></div><div class="bar" style="height:6px"><i style="width:${x.p}%"></i></div></a>`).join("")}
       </details></div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Les incontournables : questions déjà tombées à l'examen (étiquettes  */
+  /* « Tombé en … ») + questions marquées « Susceptible de tomber » par  */
+  /* le membre (gardées sur le téléphone, comme « Mes questions à revoir ») */
+  /* ------------------------------------------------------------------ */
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".badge.imp-badge{background:#fff4d1;color:#7a5b00;border:1px solid #f5d77a}.inc-banner{border-color:#f5c26b}.inc-seg{margin-bottom:12px}.inc-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.inc-top .muted{flex:1;min-width:200px}";
+    document.head.appendChild(st);
+  })();
+  const impAll = () => LS.get("imp", {}) || {};
+  const impHas = (id) => id != null && !!impAll()[id];
+  function impToggle(exam, id) {
+    const s = impAll();
+    if (s[id]) delete s[id]; else s[id] = { e: exam, at: Date.now() };
+    LS.set("imp", s); return !!s[id];
+  }
+  const impBtn = (q, code) => (q && q.id != null ? `<button class="btn btn-ghost btn-sm" data-act="imp-toggle" data-id="${esc(String(q.id))}" data-exam="${esc(code)}">${impHas(q.id) ? "⭐ Susceptible de tomber ✓" : "☆ Susceptible de tomber"}</button>` : "");
+  /* nombre d'années où la question est tombée (« Tombé en 2019 · 2021 » => 2) */
+  const tombeN = (q) => { const t = (Array.isArray(q && q.tags) ? q.tags : []).find((x) => /^Tombé en/.test(x)); return t ? t.split("·").length : 0; };
+  const INC_F = [["top", "🔥 Incontournables"], ["tombe", "🎯 Déjà tombées"], ["mine", "⭐ Mes questions marquées"]];
+  function incPool(d, f) {
+    const imp = impAll();
+    const ok = { top: (q) => tombeN(q) >= 2 || !!imp[q.id], tombe: (q) => tombeN(q) >= 1, mine: (q) => !!imp[q.id] }[f];
+    if (!ok || !d) return [];
+    return d.questions.filter(ok).sort((a, b) => (tombeN(b) - tombeN(a)) || ((imp[b.id] ? 1 : 0) - (imp[a.id] ? 1 : 0)));
+  }
+  function incBanner(exam, d) {
+    const n = incPool(d, "top").length, multi = d.questions.filter((q) => tombeN(q) >= 2).length, mine = incPool(d, "mine").length;
+    const sub = (multi ? multi + " question" + (multi > 1 ? "s" : "") + " déjà tombée" + (multi > 1 ? "s" : "") + " plusieurs fois à l'examen" : "Les questions à ne pas rater") +
+      (mine ? " · " + mine + " marquée" + (mine > 1 ? "s" : "") + " ⭐ par toi" : " · marque ⭐ celles qui peuvent tomber");
+    return `<a class="ex-banner inc-banner" href="#/p/${exam.code}/incontournables"><span class="ex-ico" aria-hidden="true">🔥</span><span><b>Les incontournables${n ? " · " + n + " question" + (n > 1 ? "s" : "") : ""}</b><small>${esc(sub)}${d.trial ? " · 🎁 essai : questions ouvertes" : ""}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`;
+  }
+  function incOpts(d) {
+    const L = INC_F.map(([k, l]) => [k, l, incPool(d, k).length]).filter((x) => x[2]);
+    const out = L.length ? `<optgroup label="🔥 Les incontournables">${L.map(([k, l, n]) => `<option value="inc:${k}" ${S.qzPre === "inc:" + k ? "selected" : ""}>${esc(l)} (${n})</option>`).join("")}</optgroup>` : "";
+    S.qzPre = null;
+    return out;
+  }
+  const INC = { f: "top", open: new Set() };
+  function renderInc(exam, d) {
+    const f = INC.f, list = incPool(d, f), shown = list.slice(0, 150);
+    const sname = (id) => (d.allSubjects.find((s) => s.id === id) || {}).name || "";
+    const empty = {
+      top: d.questions.some((q) => tombeN(q)) ? "Aucune question n'est encore tombée plusieurs fois parmi " + (d.trial ? "les questions ouvertes de l'essai." : "les questions de ce parcours.") + " Marque ⭐ les questions qui peuvent tomber : elles apparaîtront ici."
+        : "Les années d'examen ne sont pas encore indiquées pour ce parcours. Marque toi-même ⭐ les questions susceptibles de tomber (dans les fiches, les quiz ou « À revoir ») : elles apparaîtront ici avec leur étiquette.",
+      tombe: "Aucune question de ce parcours n'a encore l'étiquette « Tombé en … ».",
+      mine: "Tu n'as encore marqué aucune question. Touche « ☆ Susceptible de tomber » sous une question (fiches, quiz, « À revoir » ou ici) pour la retrouver dans cette liste."
+    }[f];
+    app.innerHTML = hero(exam, "Les incontournables", "Les questions déjà tombées plusieurs fois à l'examen, et celles que tu as marquées susceptibles de tomber.", "Incontournables") +
+      `<div class="study">
+      <div class="seg inc-seg">${INC_F.map(([k, l]) => `<button type="button" data-act="inc-f" data-f="${k}" class="${f === k ? "on" : ""}">${l} (${incPool(d, k).length})</button>`).join("")}</div>
+      ${list.length ? `<div class="inc-top"><span class="small muted">${list.length} question${list.length > 1 ? "s" : ""}${f !== "mine" ? ", les plus souvent tombées d'abord" : ""}.</span><button class="btn btn-primary btn-sm" data-act="inc-quiz">🎯 Quiz sur cette sélection</button></div>
+        ${shown.map((q) => `<article class="qcard" style="margin-bottom:14px">${watermark()}
+          <div class="qmeta"><span class="row" style="gap:6px"><span class="badge acc">${esc(sname(q.subject_id))}</span>${qTags(q)}</span></div>
+          <div class="qtext">${esc(q.question)}</div>
+          ${INC.open.has(q.id) ? `<div class="answer">${formatAnswer(q.answer)}</div>` : ""}
+          <div class="row" style="margin-top:12px;position:relative"><button class="btn ${INC.open.has(q.id) ? "btn-ghost" : "btn-primary"} btn-sm" data-act="inc-one" data-id="${esc(String(q.id))}">${INC.open.has(q.id) ? "Masquer la réponse" : "Afficher la réponse"}</button>${impBtn(q, exam.code)}${reportBtn("question", q.id, exam.code, q.question, q.answer)}</div></article>`).join("")}
+        ${list.length > shown.length ? `<p class="hint center">${shown.length} premières questions affichées : lance un quiz pour travailler toute la sélection.</p>` : ""}`
+      : emptyBox(empty)}
+      ${d.trial ? trialCta(exam, "Toutes les questions déjà tombées sont dans le parcours complet") : ""}</div>`;
+  }
+  function rerenderInc() {
+    const p = parts(), exam = examByCode(p[1]), d = S.data[p[1]]; if (!exam || !d) return;
+    const y = window.scrollY; renderInc(exam, d); window.scrollTo(0, y);
+  }
+  function incAction(act, el) {
+    const code = parts()[1];
+    if (act === "inc-f") { INC.f = el.dataset.f; INC.open = new Set(); renderInc(examByCode(code), S.data[code]); return window.scrollTo(0, 0); }
+    if (act === "inc-quiz") { S.qzPre = "inc:" + INC.f; if (S.quiz && S.quiz.exam === code && !S.quiz.finished) { if (!confirm("Un quiz est en cours. L'abandonner pour lancer un quiz sur cette sélection ?")) return; S.quiz = null; } return go("#/p/" + code + "/quiz"); }
+    if (act === "inc-one") {
+      const id = Number(el.dataset.id);
+      if (INC.open.has(id)) INC.open.delete(id); else { INC.open.add(id); trackActivity(1); seenAdd(code, id); }
+      rerenderInc();
+    }
+  }
+  function impClick(el) {
+    const on = impToggle(el.dataset.exam, el.dataset.id);
+    toast(on ? "⭐ Ajoutée à tes incontournables." : "Retirée de tes incontournables.", on ? "ok" : "");
+    if (parts()[2] === "incontournables") return rerenderInc();
+    el.textContent = on ? "⭐ Susceptible de tomber ✓" : "☆ Susceptible de tomber";
+    const card = el.closest(".qcard"), meta = card && card.querySelector(".qmeta .row");
+    if (card) card.querySelectorAll(".imp-badge").forEach((b) => b.remove());
+    if (on && meta) meta.insertAdjacentHTML("beforeend", `<span class="badge imp-badge">⭐ Susceptible de tomber</span>`);
   }
 
   /* ------------------------------------------------------------------ */
@@ -2849,14 +2941,24 @@
   /* ----- Question du jour : la même pour tout le monde, une par jour, sur la page d'accueil ----- */
   const dayNo = (s) => Math.floor(new Date(s + "T12:00:00").getTime() / 86400000);
   function seeded(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647) / 2147483647; }
-  function qdjSlot() { return cgqOk() ? `<section class="card qdj" id="qdj" aria-label="Question du jour"><p class="muted small center">Chargement de la question du jour…</p></section>` : ""; }
-  async function qdjFill() {
+  /* Déjà répondu aujourd'hui : la carte n'est plus affichée (elle revient demain avec une nouvelle question) */
+  function qdjSlot() {
+    if (!cgqOk() || (LS.get("qdj", {}) || {}).date === today()) return "";
+    return `<section class="card qdj" id="qdj" aria-label="Question du jour"><p class="muted small center">Chargement de la question du jour…</p></section>`;
+  }
+  function qdjHide() {
+    clearTimeout(qdjHide.t);
+    const b = document.getElementById("qdj"); if (!b) return;
+    b.style.transition = "opacity .4s"; b.style.opacity = "0"; setTimeout(() => b.remove(), 420);
+  }
+  async function qdjFill(fresh) {
     const box = document.getElementById("qdj"); if (!box) return;
     let rows; try { rows = await cgqLoad(); } catch (e) { box.remove(); return; }
     const t = today(), dn = dayNo(t), q = rows[(dn * 37) % rows.length];
     const rnd = seeded(dn), opts = [q.a].concat(q.w);
     for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
     const st = LS.get("qdj", {}) || {}, done = st.date === t ? st : null;
+    if (done && !fresh) { box.remove(); return; }       // déjà répondu (autre onglet, retour sur la page…) : on masque
     const serie = st.date === t || st.date === qdjYesterday() ? (st.streak || 0) : 0;
     box.dataset.id = q.id;
     box.innerHTML = `<div class="row between"><span class="label-up" style="margin:0">❓ QUESTION DU JOUR</span>${serie ? `<span class="small"><b>🔥 ${serie} jour${serie > 1 ? "s" : ""}</b> d'affilée</span>` : ""}</div>
@@ -2864,7 +2966,8 @@
       <div class="choices">${opts.map((o, k) => { let cls = "choice"; if (done) { if (o === q.a) cls += " good"; else if (k === done.k) cls += " bad"; }
         return `<button class="${cls}" data-act="qdj-pick" data-k="${k}" data-ok="${o === q.a ? 1 : 0}" ${done ? "disabled" : ""}><span class="letter">${"ABCD"[k]}</span><span class="ctext">${esc(o)}</span></button>`; }).join("")}</div>
       ${done ? `<div class="feedback ${done.ok ? "ok" : "bad"}">${done.ok ? "✓ Bravo, bonne réponse !" : "✗ La bonne réponse est : " + esc(q.a)}</div>${q.e ? `<p class="small muted">${esc(q.e)}</p>` : ""}
-        <div class="row between" style="margin-top:8px"><span class="small muted">Nouvelle question demain.</span><a class="btn btn-soft btn-sm" href="#/culture/quiz">Faire un quiz →</a></div>` : `<p class="small muted" style="margin:8px 0 0">Une question de culture générale par jour : réponds pour garder ta série.</p>`}`;
+        <div class="row between" style="margin-top:8px"><span class="small muted">Nouvelle question demain. Cette carte va disparaître.</span><span class="row" style="gap:6px"><a class="btn btn-soft btn-sm" href="#/culture/quiz">Faire un quiz →</a><button type="button" class="btn btn-ghost btn-sm" data-act="qdj-close">✓ OK</button></span></div>` : `<p class="small muted" style="margin:8px 0 0">Une question de culture générale par jour : réponds pour garder ta série.</p>`}`;
+    if (done) { clearTimeout(qdjHide.t); qdjHide.t = setTimeout(qdjHide, 10000); }   // le temps de lire la correction
   }
   function qdjYesterday() { const d = new Date(); d.setDate(d.getDate() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
   function qdjPick(el) {
@@ -2873,7 +2976,7 @@
     const streakN = st.date === qdjYesterday() ? (st.streak || 0) + 1 : 1;
     LS.set("qdj", { date: t, k: Number(el.dataset.k), ok: el.dataset.ok === "1", streak: streakN, best: Math.max(streakN, st.best || 0) });
     trackActivity(1); track("CULTURE-GEN", "quiz");
-    qdjFill();
+    qdjFill(true);
   }
 
   /* ------------------------------------------------------------------ */
@@ -2902,6 +3005,7 @@
       if (act === "qz-again") { S.quiz = null; return route(); }
       if (act.startsWith("cg-")) return cgqAction(act, el);
       if (act === "qdj-pick") return qdjPick(el);
+      if (act === "qdj-close") return qdjHide();
       if (act === "ex-again") { if (exRunning()) return; S.exam = null; return route(); }
       if (act === "exs-self") return exSelf(el);
       if (act.startsWith("ex-")) return exAction(act, el);
@@ -3073,6 +3177,8 @@
       a: () => `Les annales contiennent les vrais sujets de l'examen final avec leur corrigé officiel (parcours ${ANN_EXAMS.join(" et ")}).\n• Sur l'accueil du parcours, touche « Annales de l'examen », puis choisis une session.\n• « Voir le corrigé » sous chaque question, ou « Afficher tous les corrigés ».\n• Tu peux aussi passer un sujet officiel en examen blanc : Simulateur › Épreuve › « Sujet officiel ».` },
     { id: "cours", t: "Les cours et les sujets corrigés", k: ["cours complet", "lecon", "lecons", "article", "rdg", "rsa", "rdg rsa", "reglement de discipline", "module offert", "cours police", "sujets corriges", "sujet corrige", "corrige type"],
       a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale), Code pénal, Constitution du Sénégal et Code de justice militaire (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
+    { id: "incontournables", t: "Les incontournables", k: ["incontournable", "incontournables", "deja tombe", "deja tombee", "tombe a l examen", "susceptible de tomber", "peut tomber", "questions importantes", "marquer importante", "etoile"],
+      to: (c) => jExamTo(c, "incontournables"), a: () => `« Les incontournables » regroupe les questions à ne pas rater :\n• 🔥 celles déjà tombées plusieurs fois à l'examen (étiquette « 🎯 Tombé en … »), les plus fréquentes d'abord ;\n• ⭐ celles que tu as marquées toi-même : touche « ☆ Susceptible de tomber » sous une question (fiches, quiz, « À revoir ») et elle apparaît dans la liste avec son étiquette.\n• Touche « 🎯 Quiz sur cette sélection » pour t'entraîner uniquement sur ces questions.\nTu le trouves sur l'accueil de chaque parcours (bandeau 🔥).` },
     { id: "recherche", t: "Rechercher une notion", k: ["rechercher", "recherche", "chercher une question", "trouver une question", "trouver une notion"],
       to: (c) => jExamTo(c, "recherche"), a: () => `Deux façons de retrouver une notion :\n• Onglet « Recherche » du parcours : tape un mot (ex. « réquisition ») pour voir toutes les questions qui le contiennent.\n• Ou demande-moi directement : je comprends les fautes et les abréviations, et je te propose les questions proches.` },
     { id: "documents", t: "Les documents PDF", k: ["document", "documents", "pdf", "recueil", "telecharger le recueil"],
@@ -3605,7 +3711,7 @@
     if (S.offline) throw new Error("L'essai gratuit nécessite une connexion Internet.");
     const [sj, qs] = await Promise.all([
       sb.from("subjects").select("id,name,position").eq("exam_code", code).order("position"),
-      sb.from("questions").select("id,subject_id,question,answer,position").eq("exam_code", code).eq("is_trial", true).eq("is_active", true).order("subject_id").order("position").limit(300)
+      sb.from("questions").select("id,subject_id,question,answer,position" + (S.noTags ? "" : ",tags")).eq("exam_code", code).eq("is_trial", true).eq("is_active", true).order("subject_id").order("position").limit(300)
     ]);
     if (qs.error) throw new Error(/is_trial/i.test(qs.error.message || "") ? "L'essai gratuit n'est pas encore installé sur le serveur." : errText(qs.error));
     if (sj.error) throw sj.error;
