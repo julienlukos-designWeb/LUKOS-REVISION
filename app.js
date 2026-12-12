@@ -243,6 +243,8 @@
       }
       // cours propres à un parcours activé : gardés aussi sur le téléphone
       for (const c of Object.values(COURSES)) if (c.exam && crsOk(c) && !c.data) await crsLoad(c).catch(() => {});
+      // lexique : gardé sur le téléphone et transmis à Julien – IA (il comprend alors tous les sigles)
+      if (COURSES.LEXIQUE && crsOk(COURSES.LEXIQUE) && !COURSES.LEXIQUE.data) await crsLoad(COURSES.LEXIQUE).catch(() => {});
     } finally { prefetching = false; }
   }
 
@@ -383,7 +385,8 @@
       if (S.offline && p[0] === "admin") { app.innerHTML = `<div class="card center"><h2>Hors connexion</h2><p>L'administration nécessite une connexion Internet.</p><a class="btn btn-primary" href="#/">Retour</a></div>`; return; }
       if (p[0] === "p" && examByCode(p[1])) return await renderExam(p[1], p[2] || "accueil", p.slice(3));
       if (p[0] === "cours") { crsUse("RDG-RSA"); track("RDG-RSA", "cours"); return await renderCourse(p[1]); }
-      if (p[0] === "culture") { crsUse("CULTURE-GEN"); return await renderCgq(); }
+      if (p[0] === "culture") { crsUse("CULTURE-GEN"); return await renderCgq("cg"); }
+      if (p[0] === "lexique") { crsUse("LEXIQUE"); return await renderCgq("lx"); }
       if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); track(p[1], "cours"); return await renderCourse(p[2]); }
       if (p[0] === "profil") return renderProfile();
       if (p[0] === "suggestions") return await renderSuggestions();
@@ -2876,41 +2879,74 @@
     if (!rows || !rows.length) throw new Error("Le quiz de culture générale n'est pas encore sur ce téléphone. Connecte-toi une fois à Internet pour le télécharger.");
     CGQ.data = rows; return rows;
   }
-  async function renderCgq() {
-    homeBottomNav("home"); document.body.className = "crs-page";
-    if (!cgqOk()) {
-      app.innerHTML = `${crsHero("Quiz de culture générale", "Ouvert à tous les membres ayant au moins un parcours activé.", "Quiz")}<div class="card center crs-lock"><div style="font-size:2.6rem">🔒</div><h2>Réservé aux membres actifs</h2><p>Ce quiz s'ouvre <b>gratuitement</b> dès que tu as au moins un parcours activé.</p><a class="btn btn-primary" href="#/">Activer un parcours</a></div>`;
+  /* Deux quiz QCM partagent le même moteur : culture générale (cg) et lexique des sigles (lx) */
+  const LXQ = { data: null };
+  async function lxqLoad() {
+    if (LXQ.data) return LXQ.data;
+    const lex = await crsLoad(COURSES.LEXIQUE);
+    const ent = lex.filter((r) => r.s && r.m), out = [];
+    const pick = (list, good, key) => { const seen = new Set([good]), w = [];
+      for (const x of shuffle(list)) { const v = x[key]; if (!seen.has(v)) { seen.add(v); w.push(v); } if (w.length >= 3) break; }
+      return w; };
+    ent.forEach((r) => {
+      const same = ent.filter((x) => x.part_no === r.part_no && x !== r), other = ent.filter((x) => x.part_no !== r.part_no);
+      const wm = pick(same, r.m, "m"), ws = pick(same, r.s, "s");
+      if (wm.length < 3) wm.push(...pick(other, r.m, "m").filter((v) => !wm.includes(v)).slice(0, 3 - wm.length));
+      if (ws.length < 3) ws.push(...pick(other, r.s, "s").filter((v) => !ws.includes(v)).slice(0, 3 - ws.length));
+      out.push({ id: "m" + r.article_no, t: r.part_title, q: "Que signifie « " + r.s + " » ?", a: r.m, w: wm, e: r.e });
+      out.push({ id: "s" + r.article_no, t: r.part_title, q: "Quel est le sigle de « " + r.m + " » ?", a: r.s, w: ws, e: r.s + " : " + r.m + ". " + r.e });
+    });
+    return (LXQ.data = out);
+  }
+  const QZ = {
+    cg: { code: "CULTURE-GEN", title: "Quiz de culture générale", hist: "cgq:hist", load: () => cgqLoad(), all: "Tous les thèmes", lbl: "Thème",
+      sub: (n) => n + " questions sur le Sénégal, l'Afrique, le monde, le sport et l'actualité.", fiches: "fiches de culture générale",
+      verdict: ["Excellent, ta culture générale est solide !", "Relis les fiches de culture générale puis réessaie."] },
+    lx: { code: "LEXIQUE", title: "Quiz des sigles", hist: "lxq:hist", load: () => lxqLoad(), all: "Tous les domaines", lbl: "Domaine",
+      sub: (n) => (n / 2) + " sigles : « Que signifie… ? » et « Quel est le sigle de… ? ».", fiches: "fiches du lexique",
+      verdict: ["Excellent, tu maîtrises tes sigles !", "Relis le lexique puis réessaie."] }
+  };
+  let QZK = "cg";
+  const qzSt = () => (S.qzs || (S.qzs = {}))[QZK];
+  const qzSet = (v) => { (S.qzs || (S.qzs = {}))[QZK] = v; };
+  async function renderCgq(k) {
+    QZK = k || "cg"; const Q = QZ[QZK], C0 = COURSES[Q.code];
+    crsUse(Q.code); homeBottomNav("home"); document.body.className = "crs-page";
+    if (!crsOk(C0)) {
+      app.innerHTML = `${crsHero(Q.title, "Ouvert à tous les membres ayant au moins un parcours activé.", "Quiz")}<div class="card center crs-lock"><div style="font-size:2.6rem">🔒</div><h2>Réservé aux membres actifs</h2><p>Ce quiz s'ouvre <b>gratuitement</b> dès que tu as au moins un parcours activé.</p><a class="btn btn-primary" href="#/">Activer un parcours</a></div>`;
       return;
     }
-    if (S.cgq && !S.cgq.finished) return drawCgq();
-    if (S.cgq && S.cgq.finished) return drawCgqEnd();
+    const z0 = qzSt();
+    if (z0 && !z0.finished) return drawCgq();
+    if (z0 && z0.finished) return drawCgqEnd();
     app.innerHTML = `<div class="center-load"><div class="spinner"></div><p>Chargement du quiz…</p></div>`;
-    const rows = await cgqLoad();
+    const rows = await Q.load();
     const themes = [...new Set(rows.map((x) => x.t))];
-    const hist = LS.get("cgq:hist", []) || [];
-    app.innerHTML = crsHero("Quiz de culture générale", rows.length + " questions sur le Sénégal, l'Afrique, le monde, le sport et l'actualité.", "Quiz") +
+    const hist = LS.get(Q.hist, []) || [];
+    app.innerHTML = crsHero(Q.title, Q.sub(rows.length), "Quiz") +
       `<div class="card study"><form id="cgqForm">
-        <label for="cgTh">Thème</label><select id="cgTh"><option value="">Tous les thèmes (${rows.length} questions)</option>${themes.map((t) => `<option value="${esc(t)}">${esc(t)} (${rows.filter((x) => x.t === t).length})</option>`).join("")}</select>
+        <label for="cgTh">${Q.lbl}</label><select id="cgTh"><option value="">${Q.all} (${rows.length} questions)</option>${themes.map((t) => `<option value="${esc(t)}">${esc(t)} (${rows.filter((x) => x.t === t).length})</option>`).join("")}</select>
         <label for="cgN">Nombre de questions</label><select id="cgN">${[10, 20, 30].map((n) => `<option ${n === 10 ? "selected" : ""}>${n}</option>`).join("")}</select>
-        <p class="hint">Choisis la bonne réponse parmi 4. Après chaque réponse, tu vois la bonne réponse et, si besoin, une explication. Pour réviser avant, ouvre les <a href="${COURSES["CULTURE-GEN"].base}">fiches de culture générale</a>.</p>
+        <p class="hint">Choisis la bonne réponse parmi 4. Après chaque réponse, tu vois la bonne réponse et, si besoin, une explication. Pour réviser avant, ouvre les <a href="${C0.base}">${Q.fiches}</a>.</p>
         <button class="btn btn-primary btn-block" style="margin-top:14px">Lancer le quiz</button></form></div>
-      ${hist.length ? `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 8px">Mes derniers quiz</h3><div class="table-wrap"><table class="t"><tr><th>Date</th><th>Thème</th><th>Score</th></tr>${hist.slice(0, 8).map((h) => `<tr><td>${esc(new Date(h.at).toLocaleDateString("fr-FR"))}</td><td>${esc(h.t || "Tous les thèmes")}</td><td><b>${h.ok}/${h.n}</b></td></tr>`).join("")}</table></div></div>` : ""}`;
+      ${hist.length ? `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 8px">Mes derniers quiz</h3><div class="table-wrap"><table class="t"><tr><th>Date</th><th>${Q.lbl}</th><th>Score</th></tr>${hist.slice(0, 8).map((h) => `<tr><td>${esc(new Date(h.at).toLocaleDateString("fr-FR"))}</td><td>${esc(h.t || Q.all)}</td><td><b>${h.ok}/${h.n}</b></td></tr>`).join("")}</table></div></div>` : ""}`;
   }
-  function startCgq(ev) {
+  async function startCgq(ev) {
     ev.preventDefault();
-    const rows = CGQ.data || []; if (!rows.length) return toast("Quiz indisponible pour le moment.", "err");
+    const Q = QZ[QZK], rows = await Q.load().catch(() => []); if (!rows.length) return toast("Quiz indisponible pour le moment.", "err");
     const t = document.getElementById("cgTh").value, n = Number(document.getElementById("cgN").value) || 10;
     const pool = t ? rows.filter((x) => x.t === t) : rows;
-    const items = shuffle(pool).slice(0, Math.min(n, pool.length)).map((q) => ({ q, options: shuffle([q.a].concat(q.w)), chosen: null, ok: null }));
-    S.cgq = { t, items, i: 0, finished: false };
-    track("CULTURE-GEN", "quiz");
+    const used = new Set(), items = [];          // un même sigle n'apparaît qu'une fois par quiz
+    for (const q of shuffle(pool)) { const key = QZK === "lx" ? String(q.id).slice(1) : q.id; if (used.has(key)) continue; used.add(key); items.push({ q, options: shuffle([q.a].concat(q.w)), chosen: null, ok: null }); if (items.length >= n) break; }
+    qzSet({ t, items, i: 0, finished: false });
+    track(Q.code, "quiz");
     drawCgq(); window.scrollTo(0, 0);
   }
   function drawCgq() {
-    const z = S.cgq, it = z.items[z.i];
+    const Q = QZ[QZK], z = qzSt(), it = z.items[z.i];
     if (z.finished) return drawCgqEnd();
     const answered = it.chosen !== null, score = z.items.filter((x) => x.ok).length;
-    app.innerHTML = crsHero("Quiz de culture générale", "Question " + (z.i + 1) + " sur " + z.items.length + " · score actuel " + score, "Quiz") +
+    app.innerHTML = crsHero(Q.title, "Question " + (z.i + 1) + " sur " + z.items.length + " · score actuel " + score, "Quiz") +
       `<div class="study"><div class="bar" style="margin-bottom:14px"><i style="width:${((z.i + 1) / z.items.length) * 100}%"></i></div>
       <article class="qcard"><div class="qmeta"><span class="badge acc">${esc(it.q.t)}</span><span class="muted small">${z.i + 1} / ${z.items.length}</span></div>
       <div class="qtext">${esc(it.q.q)}</div>
@@ -2920,21 +2956,21 @@
       <div class="nav-q"><button class="btn btn-ghost" data-act="cg-quit">Abandonner</button>${answered ? `<button class="btn btn-primary" data-act="cg-next">${z.i < z.items.length - 1 ? "Question suivante →" : "Voir mon résultat"}</button>` : ""}</div></div>`;
   }
   function drawCgqEnd() {
-    const z = S.cgq, ok = z.items.filter((x) => x.ok).length, pct = Math.round(ok * 100 / z.items.length), wrong = z.items.filter((x) => !x.ok);
-    if (!z.saved) { const h = LS.get("cgq:hist", []) || []; h.unshift({ at: Date.now(), t: z.t, n: z.items.length, ok }); LS.set("cgq:hist", h.slice(0, 20)); z.saved = true; }
-    const verdict = pct >= 80 ? "Excellent, ta culture générale est solide !" : pct >= 60 ? "Bon résultat, continue ainsi." : pct >= 40 ? "Pas mal, relis les fiches pour progresser." : "Relis les fiches de culture générale puis réessaie.";
+    const Q = QZ[QZK], z = qzSt(), ok = z.items.filter((x) => x.ok).length, pct = Math.round(ok * 100 / z.items.length), wrong = z.items.filter((x) => !x.ok);
+    if (!z.saved) { const h = LS.get(Q.hist, []) || []; h.unshift({ at: Date.now(), t: z.t, n: z.items.length, ok }); LS.set(Q.hist, h.slice(0, 20)); z.saved = true; }
+    const verdict = pct >= 80 ? Q.verdict[0] : pct >= 60 ? "Bon résultat, continue ainsi." : pct >= 40 ? "Pas mal, relis les fiches pour progresser." : Q.verdict[1];
     app.innerHTML = crsHero("Résultat du quiz", verdict, "Quiz") +
       `<div class="study"><div class="card center"><div class="score-ring" style="--p:${pct}"><div>${pct}%</div></div><h2>${ok} / ${z.items.length} bonnes réponses</h2>
-      <div class="row" style="justify-content:center"><button class="btn btn-primary" data-act="cg-again">Nouveau quiz</button><a class="btn btn-ghost" href="${COURSES["CULTURE-GEN"].base}">Lire les fiches</a></div></div>
+      <div class="row" style="justify-content:center"><button class="btn btn-primary" data-act="cg-again">Nouveau quiz</button><a class="btn btn-ghost" href="${COURSES[Q.code].base}">Lire les fiches</a></div></div>
       ${wrong.length ? `<div class="card" style="margin-top:14px"><h3 style="margin:0 0 8px">À retenir (${wrong.length})</h3>${wrong.map((x) => `<div class="review-item"><b>${esc(x.q.q)}</b><div class="answer">${esc(x.q.a)}${x.q.e ? "<br><small>" + esc(x.q.e) + "</small>" : ""}</div></div>`).join("")}</div>` : ""}</div>`;
   }
   function cgqAction(act, el) {
-    if (act === "cg-again") { S.cgq = null; return route(); }
-    const z = S.cgq; if (!z) return;
+    if (act === "cg-again") { qzSet(null); return route(); }
+    const z = qzSt(); if (!z) return;
     const it = z.items[z.i];
     if (act === "cg-pick" && it.chosen === null) { it.chosen = Number(el.dataset.k); it.ok = it.options[it.chosen] === it.q.a; trackActivity(1); }
     if (act === "cg-next") { if (z.i < z.items.length - 1) z.i++; else z.finished = true; }
-    if (act === "cg-quit") { if (!confirm("Abandonner ce quiz ?")) return; S.cgq = null; return route(); }
+    if (act === "cg-quit") { if (!confirm("Abandonner ce quiz ?")) return; qzSet(null); return route(); }
     drawCgq(); window.scrollTo(0, 0);
   }
 
@@ -3064,6 +3100,17 @@
     dgpn: "direction generale police nationale", enp: "ecole nationale police", gmi: "groupement mobile intervention", thc: "tetrahydrocannabinol", lsd: "lsd",
     dap: "dap", dqeg: "dqeg", gnsp: "groupement national sapeurs pompiers", bnsp: "brigade nationale sapeurs pompiers", lrac: "lance roquette antichar"
   };
+  /* Les sigles du lexique enrichissent les abréviations comprises par Julien – IA (sans écraser celles déjà connues
+     ni les sigles qui ont plusieurs sens, comme EP) */
+  function lexToJulien(rows) {
+    const cnt = {};
+    rows.forEach((r) => { if (r.s) cnt[r.s] = (cnt[r.s] || 0) + 1; });
+    rows.forEach((r) => {
+      if (!r.s || !r.m || cnt[r.s] > 1 || !/^[A-Z0-9]+$/.test(r.s)) return;
+      const k = r.s.toLowerCase(); if (!JIA_ABBR[k]) JIA_ABBR[k] = norm(r.m).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    });
+    JIA.index = {};                                   // les index de recherche se reconstruisent avec les nouveaux sigles
+  }
   const jTok = (s) => norm(s).replace(/['’]/g, " ").split(/[^a-z0-9]+/).filter((w) => w && w.length > 1 && !JIA_STOP.has(w)).map((w) => (w.length > 3 && /[sx]$/.test(w) && !/(ss|us|is|as)$/.test(w) ? w.slice(0, -1) : w));
   function jExpand(words) {
     const out = [];
@@ -3175,6 +3222,9 @@
     { id: "annales", t: "Les annales corrigées", k: ["annale", "annales", "sujet officiel", "sujets officiels", "anciens sujets", "examens passes"],
       to: (c) => (c && c.exam && ANN_EXAMS.includes(c.exam.code) ? jExamTo(c, "annales") : null),
       a: () => `Les annales contiennent les vrais sujets de l'examen final avec leur corrigé officiel (parcours ${ANN_EXAMS.join(" et ")}).\n• Sur l'accueil du parcours, touche « Annales de l'examen », puis choisis une session.\n• « Voir le corrigé » sous chaque question, ou « Afficher tous les corrigés ».\n• Tu peux aussi passer un sujet officiel en examen blanc : Simulateur › Épreuve › « Sujet officiel ».` },
+    { id: "lexique", t: "Le lexique des sigles", k: ["lexique", "lexique des sigles", "liste des sigles", "abreviations"],
+      to: () => (COURSES.LEXIQUE && crsOk(COURSES.LEXIQUE) ? COURSES.LEXIQUE.base : null),
+      a: () => `Le Lexique des sigles est dans la Bibliothèque, sur la page « Parcours » (offert dès qu'un parcours est activé) :\n• Plus de 250 sigles classés par domaine : procédure pénale, Gendarmerie, Forces armées, sapeurs-pompiers, Police, institutions.\n• Pour chaque sigle : la signification complète, une phrase d'explication et les parcours concernés.\n• Tape un sigle dans la recherche (ex. « ESI ») pour le retrouver tout de suite.\n• « Quiz des sigles » : « Que signifie… ? » et « Quel est le sigle de… ? ».\nTu peux aussi me demander directement : « que signifie OPJ ? ».` },
     { id: "cours", t: "Les cours et les sujets corrigés", k: ["cours complet", "lecon", "lecons", "article", "rdg", "rsa", "rdg rsa", "reglement de discipline", "module offert", "cours police", "sujets corriges", "sujet corrige", "corrige type"],
       a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale), Code pénal, Constitution du Sénégal et Code de justice militaire (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
     { id: "incontournables", t: "Les incontournables", k: ["incontournable", "incontournables", "deja tombe", "deja tombee", "tombe a l examen", "susceptible de tomber", "peut tomber", "questions importantes", "marquer importante", "etoile"],
@@ -3331,10 +3381,26 @@
     const more = alts.length ? `<div class="jia-alts"><small>Questions proches :</small>${alts.map((a) => `<button type="button" data-jia="show" data-code="${esc(a.it.code)}" data-id="${a.it.x.id}">${esc(a.it.x.question)}</button>`).join("")}</div>` : "";
     return { html: head + `<div class="answer">${formatAnswer(x.answer)}</div>`, extra: `<div class="jia-acts"><button type="button" data-jia="fiche" data-code="${esc(r.it.code)}" data-id="${x.id}">📖 Voir la fiche</button></div>` + more };
   }
+  /* « Que signifie OPJ ? », « que veut dire ESI », « le sigle CEDEAO » : réponse directe tirée du lexique */
+  async function jLex(raw) {
+    const L = COURSES.LEXIQUE;
+    if (!L || !crsOk(L) || !/signifi|veut dire|sigle|abr[eé]viation/i.test(raw)) return null;
+    try { if (!L.data) await crsLoad(L); } catch (e) { return null; }
+    const cands = new Set((raw.match(/\b[A-Z][A-Z0-9]{1,8}\b/g) || []));
+    const m = norm(raw).match(/(?:signifie|veut dire|signification|sigle|abreviation)\s+(?:(?:de|du|des|d|la|le|l|les)\s+)?["«]?\s*([a-z0-9]{2,9})\b/);
+    if (m) cands.add(m[1].toUpperCase());
+    const hits = L.data.filter((r) => r.s && cands.has(r.s));
+    return hits.length ? hits.slice(0, 3) : null;
+  }
   async function jAsk(raw) {
     raw = String(raw || "").trim(); if (!raw || JIA.busy) return;
     jPush("me", esc(raw));
     const c = jContext();
+    if (c.mode !== "quiz") {
+      const lx = await jLex(raw);
+      if (lx) return jPush("bot", lx.map((r) => `<div class="jia-src">Lexique des sigles · ${esc(r.part_title)}</div><div class="jia-q">${esc(r.s)} — ${esc(r.m)}</div><div class="answer"><p>${esc(r.e)}</p><p class="small muted">Parcours : ${esc(r.p || "")}</p></div>`).join(""),
+        `<div class="jia-acts"><button type="button" data-jia="crs" data-course="LEXIQUE" data-no="${lx[0].article_no}">📖 Ouvrir dans le lexique</button></div>`);
+    }
     const fq = jFaq(raw);
     const intent = jAppIntent(raw);
     // question vide de sens pour la recherche (ex. « comprend », « aide ») : on propose le mode d'emploi
@@ -3443,6 +3509,11 @@
       src: "culture-generale.json?v=1", base: "#/droit/CULTURE-GEN", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:CULTURE-GEN:" + uid,
       hint: "Premier ministre, CEDEAO, JOJ, CAN…", sugg: ["Le Premier ministre", "La CEDEAO", "Les JOJ Dakar 2026", "La CAN 2025"],
       data: null, idx: null, read: null, uid: null, q: "" },
+    /* Lexique des sigles : commun à tous les parcours, ouvert dès qu'un parcours est activé (fichier JSON du site) */
+    "LEXIQUE": { code: "LEXIQUE", name: "Lexique des sigles", full: "Sigles et abréviations de la Gendarmerie, des Armées, de la BNSP, de la Police et des institutions", exam: null, offered: true, ico: "🔤",
+      src: "lexique.json?v=1", base: "#/droit/LEXIQUE", unit: "Sigle", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:LEXIQUE:" + uid,
+      hint: "OPJ, ESI, MGO, CEDEAO…", sugg: ["OPJ", "ESI", "MGO", "CEDEAO"],
+      data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
       base: "#/p/POLICE/cours/POLICE", unit: "Leçon", fem: true, partLabel: "Module", heroClass: "", readKey: (uid) => "crsread:POLICE:" + uid,
       hint: "infraction, flagrant délit, rébellion…", sugg: ["Éléments constitutifs de l'infraction", "La légitime défense", "Accident mortel", "Le proxénétisme"],
@@ -3527,6 +3598,7 @@
     } else rows = await idb.get(crsKey(c));
     if (!rows || !rows.length) throw new Error(S.offline ? "Le cours n'est pas encore téléchargé sur ce téléphone. Connecte-toi une fois à Internet pour l'ouvrir." : "Le cours n'est pas encore installé sur le serveur.");
     c.data = rows; c.idx = null;
+    if (c.code === "LEXIQUE") lexToJulien(rows);
     return rows;
   }
   async function crsLoadRead() {
@@ -3541,13 +3613,14 @@
     await idb.set(CRS.readKey(CRS.uid), { ids: [...r.ids], last: r.last });
   }
   /* Bibliothèque juridique : une couleur propre à chaque texte (distincte des couleurs des parcours) */
-  const LIB_ORDER = ["RDG-RSA", "DROIT-CP", "DROIT-CONST", "DROIT-CJM", "CULTURE-GEN"];
+  const LIB_ORDER = ["RDG-RSA", "DROIT-CP", "DROIT-CONST", "DROIT-CJM", "CULTURE-GEN", "LEXIQUE"];
   const LIB_META = {
     "RDG-RSA":     { short: "RDG-RSA", sub: "Discipline générale", icon: "shield", c: "#B58700", d: "#7A5B00", s: "#FFF4D1" },
     "DROIT-CP":    { short: "Code pénal", sub: "À jour 2026", icon: "book", c: "#C2410C", d: "#8F2F08", s: "#FDEBDD" },
     "DROIT-CONST": { short: "Constitution", sub: "Révision 2023", icon: "flag", c: "#0E8A96", d: "#08636C", s: "#DDF4F6" },
     "DROIT-CJM":   { short: "Justice militaire", sub: "Loi 94-44", icon: "star", c: "#5E6B1F", d: "#414A13", s: "#EEF1DB" },
-    "CULTURE-GEN": { short: "Culture générale", sub: "À jour déc. 2026", icon: "idea", c: "#6D28D9", d: "#4C1D95", s: "#EDE7FB" }
+    "CULTURE-GEN": { short: "Culture générale", sub: "À jour déc. 2026", icon: "idea", c: "#6D28D9", d: "#4C1D95", s: "#EDE7FB" },
+    "LEXIQUE":     { short: "Lexique des sigles", sub: "OPJ, MGO, ESI…", icon: "list", c: "#BE185D", d: "#831843", s: "#FCE7F3" }
   };
   function crsHomeCard(gift) {
     const ok = crsOk(COURSES["RDG-RSA"]);
@@ -3600,9 +3673,10 @@
       <div class="card crs-prog"><div class="row between"><b>Ta progression</b><span>${done} / ${n} ${Up} ${CRS.fem ? "lues" : "lus"}</span></div><div class="bar"><i style="width:${pct}%"></i></div>
         ${resume ? `<a class="btn btn-primary btn-block" href="${CRS.base}/${resume.article_no}">${done ? "Reprendre" : "Commencer"} : ${esc(crsLabel(resume.article_no, resume.title))}</a>` : ""}</div>
       ${CRS.code === "CULTURE-GEN" ? `<a class="ex-banner ann-banner" href="#/culture/quiz"><span class="ex-ico" aria-hidden="true">🎯</span><span><b>Quiz de culture générale</b><small>QCM tirés des fiches, par thème ou tout mélangé, avec la bonne réponse expliquée</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
+      ${CRS.code === "LEXIQUE" ? `<a class="ex-banner ann-banner" href="#/lexique/quiz"><span class="ex-ico" aria-hidden="true">🎯</span><span><b>Quiz des sigles</b><small>« Que signifie… ? » et « Quel est le sigle de… ? », par domaine ou tout mélangé</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       <div class="card crs-search"><input id="crsQ" type="search" placeholder="🔎 Rechercher dans le cours (ex. ${esc(CRS.hint)})" value="${esc(CRS.q)}" aria-label="Rechercher dans le cours"><div id="crsRes"></div></div>
       <div class="crs-parts">${html}</div>
-      <div class="tip">${icon("info", 22)}<span>Une question ? Ouvre <b>Julien – IA</b> : il cherche la réponse dans tout le cours et t'indique ${U === "Article" ? "l'article" : U === "Sujet" ? "le sujet" : U === "Partie" ? "la partie" : "la leçon"}.</span></div>`;
+      <div class="tip">${icon("info", 22)}<span>Une question ? Ouvre <b>Julien – IA</b> : il cherche la réponse dans tout le cours et t'indique ${U === "Article" ? "l'article" : U === "Sujet" ? "le sujet" : U === "Partie" ? "la partie" : U === "Sigle" ? "le sigle" : U === "Fiche" ? "la fiche" : "la leçon"}.</span></div>`;
     const q = document.getElementById("crsQ");
     const run = () => { CRS.q = q.value; crsShowSearch(q.value); };
     q.addEventListener("input", run); if (CRS.q) run();
