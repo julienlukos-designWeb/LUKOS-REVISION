@@ -384,10 +384,10 @@
       if (exRunning() && !(p[0] === "p" && p[1] === S.exam.exam && p[2] === "examen")) { toast("Examen en cours : remets ta copie avant de quitter l'épreuve.", "err"); return go("#/p/" + S.exam.exam + "/examen"); }
       if (S.offline && p[0] === "admin") { app.innerHTML = `<div class="card center"><h2>Hors connexion</h2><p>L'administration nécessite une connexion Internet.</p><a class="btn btn-primary" href="#/">Retour</a></div>`; return; }
       if (p[0] === "p" && examByCode(p[1])) return await renderExam(p[1], p[2] || "accueil", p.slice(3));
-      if (p[0] === "cours") { crsUse("RDG-RSA"); track("RDG-RSA", "cours"); return await renderCourse(p[1]); }
+      if (p[0] === "cours") { crsUse("RDG-RSA"); if (crsOk(CRS)) track("RDG-RSA", "cours"); return await renderCourse(p[1]); }
       if (p[0] === "culture") { crsUse("CULTURE-GEN"); return await renderCgq("cg"); }
       if (p[0] === "lexique") { crsUse("LEXIQUE"); return await renderCgq("lx"); }
-      if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); track(p[1], "cours"); return await renderCourse(p[2]); }
+      if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); if (crsOk(CRS)) track(p[1], "cours"); return await renderCourse(p[2]); }
       if (p[0] === "profil") return renderProfile();
       if (p[0] === "suggestions") return await renderSuggestions();
       if (p[0] === "admin") return isAdmin() ? await renderAdmin(p[1] || "tableau") : go("#/");
@@ -2873,7 +2873,7 @@
     if (CGQ.data) return CGQ.data;
     let rows = null;
     if (!S.offline) {
-      try { const r = await fetch("culture-quiz.json?v=1", { cache: "no-cache" }); if (r.ok) { rows = await r.json(); if (rows && rows.length) await idb.set("cgquiz", rows); } } catch (e) { rows = null; }
+      try { rows = await cloudJson("Offert/culture-quiz.json", "Quiz de culture générale"); if (rows && rows.length) await idb.set("cgquiz", rows); } catch (e) { rows = null; }
     }
     if (!rows || !rows.length) rows = await idb.get("cgquiz");
     if (!rows || !rows.length) throw new Error("Le quiz de culture générale n'est pas encore sur ce téléphone. Connecte-toi une fois à Internet pour le télécharger.");
@@ -3493,25 +3493,25 @@
       data: null, idx: null, read: null, uid: null, q: "" },
     /* Textes de loi offerts (comme RDG-RSA) : ouverts dès qu'au moins un parcours est activé */
     "DROIT-CP": { code: "DROIT-CP", name: "Code pénal", full: "Loi n° 65-60 du 21 juillet 1965 portant Code pénal, modifiée", exam: null, offered: true, ico: "⚖️",
-      src: "droit-cp.json?v=2", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
+      src: "Offert/droit-cp.json", base: "#/droit/DROIT-CP", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CP:" + uid,
       hint: "légitime défense, vol, viol…", sugg: ["La légitime défense", "Le vol aggravé", "Le viol", "L'association de malfaiteurs"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "DROIT-CONST": { code: "DROIT-CONST", name: "Constitution du Sénégal", full: "Constitution du 22 janvier 2001, à jour de la révision de 2023", exam: null, offered: true, ico: "🏛️",
-      src: "droit-const.json?v=1", base: "#/droit/DROIT-CONST", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CONST:" + uid,
+      src: "Offert/droit-const.json", base: "#/droit/DROIT-CONST", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CONST:" + uid,
       hint: "Premier Ministre, libertés, Assemblée…", sugg: ["Le mandat du Président", "Le Premier Ministre", "La motion de censure", "La révision de la Constitution"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "DROIT-CJM": { code: "DROIT-CJM", name: "Code de justice militaire", full: "Loi n° 94-44 du 27 mai 1994 portant Code de justice militaire", exam: null, offered: true, ico: "🎖️",
-      src: "droit-cjm.json?v=1", base: "#/droit/DROIT-CJM", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CJM:" + uid,
+      src: "Offert/droit-cjm.json", base: "#/droit/DROIT-CJM", unit: "Article", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:DROIT-CJM:" + uid,
       hint: "désertion, insoumission, refus d'obéissance…", sugg: ["La désertion à l'intérieur", "L'ordre de poursuite", "Le refus d'obéissance", "La zone coupée"],
       data: null, idx: null, read: null, uid: null, q: "" },
     /* Culture générale : commune à tous les parcours, ouverte dès qu'un parcours est activé (fichier JSON du site) */
     "CULTURE-GEN": { code: "CULTURE-GEN", name: "Culture générale", full: "Sénégal, Afrique, monde, sport, culture et actualités, à jour décembre 2026", exam: null, offered: true, ico: "🌍",
-      src: "culture-generale.json?v=1", base: "#/droit/CULTURE-GEN", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:CULTURE-GEN:" + uid,
+      src: "Offert/culture-generale.json", base: "#/droit/CULTURE-GEN", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:CULTURE-GEN:" + uid,
       hint: "Premier ministre, CEDEAO, JOJ, CAN…", sugg: ["Le Premier ministre", "La CEDEAO", "Les JOJ Dakar 2026", "La CAN 2025"],
       data: null, idx: null, read: null, uid: null, q: "" },
     /* Lexique des sigles : commun à tous les parcours, ouvert dès qu'un parcours est activé (fichier JSON du site) */
     "LEXIQUE": { code: "LEXIQUE", name: "Lexique des sigles", full: "Sigles et abréviations de la Gendarmerie, des Armées, de la BNSP, de la Police et des institutions", exam: null, offered: true, ico: "🔤",
-      src: "lexique.json?v=1", base: "#/droit/LEXIQUE", unit: "Sigle", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:LEXIQUE:" + uid,
+      src: "Offert/lexique.json", base: "#/droit/LEXIQUE", unit: "Sigle", titled: true, partLabel: "", heroClass: "crs-hero", readKey: (uid) => "crsread:LEXIQUE:" + uid,
       hint: "OPJ, ESI, MGO, CEDEAO…", sugg: ["OPJ", "ESI", "MGO", "CEDEAO"],
       data: null, idx: null, read: null, uid: null, q: "" },
     "POLICE": { code: "POLICE", name: "Cours Police nationale", full: "Référentiel pédagogique du fonctionnaire de police", exam: "POLICE", ico: "🚓",
@@ -3552,7 +3552,7 @@
     }), {}),
     /* Cours de préparation au DQEG, classé par matière et par bimestre */
     "DQEG-PREPA": { code: "DQEG-PREPA", name: "Préparation DQEG", full: "Le programme du DQEG, matière par matière", exam: "DQEG", ico: "🎓",
-      src: "dqeg-prepa.json?v=1", base: "#/p/DQEG/cours/DQEG-PREPA", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:DQEG-PREPA:" + uid,
+      src: "DQEG/dqeg-prepa.json", base: "#/p/DQEG/cours/DQEG-PREPA", unit: "Fiche", fem: true, titled: true, partLabel: "", heroClass: "", readKey: (uid) => "crsread:DQEG-PREPA:" + uid,
       hint: "tentative, garde à vue, désertion…", sugg: ["La tentative punissable", "Durée de la garde à vue", "La désertion", "Comment rédiger un rapport"],
       data: null, idx: null, read: null, uid: null, q: "" }
   };
@@ -3578,16 +3578,20 @@
   const crsOk = (c) => !!S.profile && (isAdmin() || (!S.profile.is_blocked && (c.exam ? hasAccess(c.exam) : Object.values(S.enr || {}).some((e) => e && e.status === "active"))));
   const crsUnlocked = () => crsOk(CRS);
   const crsKey = (c) => "course:" + (c || CRS).code;
+  /* Lit un fichier JSON privé du bucket lukos-cours : la règle d'accès Supabase refuse tout candidat sans parcours actif */
+  async function cloudJson(path, name) {
+    const { data, error } = await sb.storage.from("lukos-cours").download(path);
+    if (error || !data) throw new Error("Le cours " + (name || path) + " est introuvable ou réservé aux membres actifs.");
+    return JSON.parse(await data.text());
+  }
   async function crsLoad(c) {
     c = c || CRS;
     if (c.data) return c.data;
     let rows = null;
     if (!S.offline) {
       try {
-        if (c.src) {                                   // texte de loi livré avec l'application (fichier JSON du site)
-          const res = await fetch(c.src, { cache: "no-cache" });
-          if (!res.ok) throw new Error("Le cours " + c.name + " est introuvable sur le site (" + res.status + ").");
-          rows = await res.json();
+        if (c.src) {                                   // fichier JSON privé (Supabase Storage, bucket lukos-cours, lisible seulement avec un parcours actif)
+          rows = await cloudJson(c.src, c.name);
         } else {
         const { data, error } = await fetchAll(() => sb.from("course_lessons").select("part_no,part_title,chapter_no,chapter_title,position,article_no,title,body_html,updated_2013").eq("course", c.code).order("position").order("article_no"));
         if (error) throw error;
