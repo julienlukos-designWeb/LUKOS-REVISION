@@ -288,22 +288,35 @@
     await checkDevice();
     await saveAccountCache();
   }
-  async function fetchExamRaw(code) {
-    const subj = await sb.from("subjects").select("id,name,position").eq("exam_code", code).order("position");
+  /* Téléchargement d'un parcours : matières et pages de questions demandées EN MÊME TEMPS
+     (le nombre de pages est deviné d'après la copie du téléphone), au lieu d'une page après l'autre. */
+  async function fetchExamRaw(code, guess) {
+    const PAGE = 1000;
+    const page = (from) => sb.from("questions").select(S.noTags ? "id,subject_id,question,answer,position,is_active" : "id,subject_id,question,answer,position,is_active,tags")
+      .eq("exam_code", code).order("subject_id").order("position").range(from, from + PAGE - 1);
+    const n0 = Math.max(1, Math.min(6, Math.ceil((Number(guess) || 1) / PAGE)));
+    const [subj, ...first] = await Promise.all([sb.from("subjects").select("id,name,position").eq("exam_code", code).order("position"), ...Array.from({ length: n0 }, (_, i) => page(i * PAGE))]);
     if (subj.error) throw subj.error;
+    if (first.some((r) => r.error && /tags/i.test(r.error.message || "")) && !S.noTags) { S.noTags = true; return fetchExamRaw(code, guess); }   // colonne « tags » pas encore créée
     const questions = [];
-    for (let from = 0; ; from += 1000) {
-      const cols = S.noTags ? "id,subject_id,question,answer,position,is_active" : "id,subject_id,question,answer,position,is_active,tags";
-      let { data, error } = await sb.from("questions").select(cols)
-        .eq("exam_code", code).order("subject_id").order("position").range(from, from + 999);
-      if (error && !S.noTags && /tags/i.test(error.message || "")) { // colonne « tags » pas encore créée
-        S.noTags = true; from -= 1000; continue;
-      }
-      if (error) throw error;
-      questions.push(...(data || []));
-      if (!data || data.length < 1000) break;
+    let last = null;
+    for (const r of first) { if (r.error) throw r.error; questions.push(...(r.data || [])); last = r; }
+    for (let from = n0 * PAGE; last && last.data && last.data.length === PAGE; from += PAGE) {   // le parcours a grandi : pages suivantes
+      last = await page(from); if (last.error) throw last.error; questions.push(...(last.data || []));
     }
     return { subjects: subj.data || [], questions };
+  }
+  /* Mise à jour discrète de la copie du téléphone (la nouvelle version servira à la prochaine ouverture) */
+  const examRefreshing = new Set();
+  async function refreshExamCache(code, guess) {
+    if (examRefreshing.has(code) || S.offline || !hasAccess(code) || isAdmin()) return;
+    examRefreshing.add(code);
+    try {
+      const raw = await fetchExamRaw(code, guess), savedAt = Date.now();
+      await idb.set("exam:" + code, { uid: S.session.user.id, savedAt, subjects: raw.subjects, questions: raw.questions.filter((q) => q.is_active) });
+      S.offMeta[code] = savedAt; await idb.set("offmeta", S.offMeta);
+    } catch (e) { /* réseau : on réessaiera à la prochaine ouverture */ }
+    finally { examRefreshing.delete(code); }
   }
   async function loadExamData(code, force) {
     if (!force && S.data[code] && !S.data[code].trial) return S.data[code];
@@ -314,9 +327,19 @@
       delete S.data[code];
     }
     let raw = null, savedAt = null, fromCache = false;
-    if (!S.offline) {
+    /* Ouverture rapide : si le parcours est déjà sur le téléphone, on l'affiche tout de suite
+       et on le met à jour en arrière-plan (pas de nouveau téléchargement complet à chaque ouverture). */
+    if (!force && !S.offline && hasAccess(code) && !isAdmin()) {
+      const c = await idb.get("exam:" + code);
+      if (c && c.uid === S.session.user.id && Array.isArray(c.questions) && c.questions.length) {
+        raw = { subjects: c.subjects, questions: c.questions }; savedAt = c.savedAt;
+        if (Date.now() - (c.savedAt || 0) > 10 * 60000) setTimeout(() => refreshExamCache(code, c.questions.length), 1500);
+      }
+    }
+    if (!raw && !S.offline) {
       try {
-        raw = await fetchExamRaw(code);
+        const c0 = hasAccess(code) ? await idb.get("exam:" + code) : null;
+        raw = await fetchExamRaw(code, c0 && c0.questions ? c0.questions.length : 0);
         savedAt = Date.now();
         if (hasAccess(code) && !isAdmin()) {
           await idb.set("exam:" + code, { uid: S.session.user.id, savedAt, subjects: raw.subjects, questions: raw.questions.filter((q) => q.is_active) });
