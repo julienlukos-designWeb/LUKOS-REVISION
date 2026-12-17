@@ -610,7 +610,7 @@
       ${!isAdmin() && S.profile.service === null ? serviceCard() : ""}
       ${homeExamLists()}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
-    setTimeout(showWelcome, 400);
+    setTimeout(() => { showRecovery().then((shown) => { if (!shown) showWelcome(); }, () => showWelcome()); }, 400);
     qdjFill();
   }
   /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
@@ -623,7 +623,7 @@
       return r && r.status === "active" && hasAccess(e.code) && r.activated_at && new Date(r.activated_at).getTime() >= recent && !LS.get(welKey(e.code)); });
   }
   function showWelcome() {
-    if (document.getElementById("welOverlay") || exRunning()) return;
+    if (document.getElementById("welOverlay") || document.getElementById("recOverlay") || exRunning()) return;
     const list = welcomePending(); if (!list.length) return;
     const ex = list[0], first = esc((S.profile.first_name || "").split(" ")[0]);
     const libs = LIB_ORDER.map((k) => (LIB_META[k] || {}).short).filter(Boolean).join(", ");
@@ -634,7 +634,7 @@
       <div class="wel-badge">${icon("check", 34)}</div>
       <p class="wel-kicker">PARCOURS ACTIVÉ</p>
       <h2 id="welT">Bienvenue dans le parcours ${esc(ex.name)}${first ? ", " + first : ""} !</h2>
-      <p class="wel-sub">Ton paiement est validé. Tout est débloqué, sans limite de temps.</p>
+      <p class="wel-sub">${S.payments.some((p) => p.exam_code === ex.code && p.status === "successful") ? "Ton paiement est validé." : "🎁 Ce parcours t'est offert par LUKOS-REVISION."} Tout est débloqué, sans limite de temps.</p>
       <ul class="wel-list">
         <li>${icon("book", 20)}<span><b>Toutes les questions</b> de toutes les matières, en fiches</span></li>
         <li>${icon("bolt", 20)}<span><b>Quiz illimités</b> et <b>simulateur d'examen</b> noté sur 20</span></li>
@@ -1272,7 +1272,7 @@
   }
   function payMethods(exam) {
     return `<div class="wave-only">
-        <p class="wave-msg">Pour activer ce parcours, envoie <b>${esc(fmtXof(exam.price_xof))}</b> <b>uniquement par Wave</b> au numéro ci-dessous.</p>
+        <p class="wave-msg"><b>① Envoie ${esc(fmtXof(exam.price_xof))} uniquement par Wave</b> au numéro ci-dessous.</p>
         <p class="pay-once">✅ <b>Paiement unique, une seule fois.</b> Ce n'est pas un abonnement mensuel : une fois activé, le parcours reste accessible <b>sans limite de durée</b>.</p>
         <div class="wave-box">
           <span class="wave-label"><span class="pm-logo">W</span> Numéro Wave</span>
@@ -1309,13 +1309,17 @@
     else body = `${lastRej ? `<div class="feedback bad" style="margin-bottom:12px">Ton dernier paiement a été refusé${lastRej.admin_note ? " : " + esc(lastRej.admin_note) : ""}. Tu peux en déclarer un nouveau.</div>` : ""}
       <form id="payForm" class="card pay-form" novalidate>
         ${payMethods(exam)}
-        <p class="wave-step">Après le paiement, insère ici la capture 👇</p>
+        <p class="wave-step"><b>② Indique ton paiement</b></p>
+        <label for="payPhone">Numéro Wave qui a payé</label><input id="payPhone" inputmode="tel" autocomplete="tel" placeholder="77 000 00 00" value="${esc(phonePretty(S.profile.phone) === "—" ? "" : phonePretty(S.profile.phone))}" required>
+        <label for="payRef">ID de la transaction Wave</label><input id="payRef" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" placeholder="Copie-le depuis le reçu Wave" required>
+        <p class="hint">Dans Wave, touche le paiement que tu viens de faire : l'ID de la transaction est affiché sur le reçu.</p>
+        <p class="wave-step"><b>③ Ajoute la capture du reçu</b> 👇</p>
         ${proofZone("Appuie ici pour insérer la capture du paiement Wave")}
         <button class="btn btn-block pay-submit">✅ Envoyer ma preuve de paiement</button><div class="msg" id="payMsg"></div>
         <p class="pay-help">L'administrateur valide ton accès, généralement dans la journée.<br>Un souci ? <a target="_blank" rel="noopener noreferrer" href="${esc(waLinkHelp(exam))}">Écris-nous sur WhatsApp</a></p>
       </form>`;
     const trial = trialOk(exam) ? `<a class="trial-card" href="#/p/${esc(exam.code)}"><span class="tc-ico" aria-hidden="true">🎁</span><span><b>${pend ? "Continuer l'essai gratuit" : "Essaie gratuitement avant de payer"}</b><small>Découvre le parcours ${esc(exam.name)} tel qu'il s'affichera après activation : fiches, quiz, examen blanc et Julien – IA.</small></span><span class="tc-go" aria-hidden="true">›</span></a>` : "";
-    const used = !hasAccess(exam.code) && trialUsed(exam.code) && !pend ? `<div class="offnote">🎁 Tu as déjà utilisé ton essai gratuit du parcours ${esc(exam.name)}. Active-le pour accéder à toutes les questions, aux quiz illimités et au simulateur d'examen.</div>` : "";
+    const used = !hasAccess(exam.code) && !pend && (trialUsed(exam.code) || trialExpired()) ? `<div class="offnote">🎁 ${trialUsed(exam.code) ? `Tu as déjà utilisé ton essai gratuit du parcours ${esc(exam.name)}.` : `L'essai gratuit est ouvert pendant ${TRIAL_DAYS} jours après l'inscription : il est terminé pour ton compte.`} Active le parcours pour accéder à toutes les questions, aux quiz illimités et au simulateur d'examen.</div>` : "";
     app.innerHTML = `<div class="pay-wrap">${top}${actBanner(false)}${trial}${used}${body}</div>`;
     bindProofZone();
   }
@@ -1332,13 +1336,15 @@
     const code = parts()[1], exam = examByCode(code), msg = document.getElementById("payMsg");
     const method = "wave";
     if (!PAY.blob) { msg.className = "msg err"; msg.textContent = "Insère d'abord la capture de ton paiement Wave."; document.getElementById("proofDrop").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    const rawPhone = "";
-    const payer = rawPhone ? phoneNormalize(rawPhone) : null;
-    if (rawPhone && !payer) { msg.className = "msg err"; msg.textContent = "Numéro payeur invalide."; return; }
+    const rawPhone = (document.getElementById("payPhone") || {}).value || "";
+    const payer = phoneNormalize(rawPhone);
+    if (!payer) { msg.className = "msg err"; msg.textContent = "Indique le numéro Wave qui a payé (9 chiffres, ex. 77 000 00 00)."; document.getElementById("payPhone").focus(); return; }
+    const ref = ((document.getElementById("payRef") || {}).value || "").trim();
+    if (ref.length < 6) { msg.className = "msg err"; msg.textContent = "Indique l'ID de la transaction Wave (il est affiché sur le reçu Wave)."; document.getElementById("payRef").focus(); return; }
     busy = true; msg.className = "msg"; msg.textContent = "Envoi de ta preuve…";
     const btn = document.querySelector(".pay-submit"); if (btn) btn.disabled = true;
     try {
-      const { data, error } = await sb.rpc("submit_payment", { p_exam: code, p_method: method, p_sender_phone: payer, p_reference: null });
+      const { data, error } = await sb.rpc("submit_payment", { p_exam: code, p_method: method, p_sender_phone: payer, p_reference: ref });
       if (error) throw error;
       try { await uploadProof(data); toast("Preuve envoyée ✓ Ton paiement est en cours de vérification.", "ok"); }
       catch (e2) { toast("Paiement déclaré, mais la capture n'a pas pu être envoyée (" + storageErrProof(e2) + "). Réessaie depuis cette page ou envoie-la sur WhatsApp au " + (C.WHATSAPP_DISPLAY || "") + ".", "err"); }
@@ -1375,10 +1381,18 @@
         ${p.service !== undefined ? `<label>Service / Corps</label><input value="${esc(p.service || "—")}" disabled>` : ""}
         <label>Téléphone (identifiant)</label><input value="${esc(phonePretty(p.phone))}" disabled>
         <p class="muted" style="margin-top:10px;font-size:.88rem">Une erreur dans tes informations ? Contacte l'assistance sur WhatsApp au ${esc(C.WHATSAPP_DISPLAY || "")}.</p>
+        ${isAdmin() ? "" : `<div class="sep"></div><h3>🔑 Code de secours</h3><div id="recCard"><p class="small muted">${S.offline ? "Connecte-toi à Internet pour afficher ton code." : "Chargement…"}</p></div>`}
         <div class="sep"></div><h3>Changer de mot de passe</h3><form id="passForm"><label for="np1">Nouveau mot de passe</label><input id="np1" type="password" autocomplete="new-password" minlength="6"><label for="np2">Confirmer</label><input id="np2" type="password" autocomplete="new-password" minlength="6"><button class="btn btn-ghost" style="margin-top:14px">Modifier le mot de passe</button><div class="msg" id="passMsg"></div></form></div>
       <div class="stack"><div class="card"><h3>Mes parcours</h3>${S.exams.map((e) => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(e.name)}</b>${statusBadge(e.code)}</div>`).join("")}<p class="small muted" style="margin:10px 0 0">Chaque parcours s'active par un <b>paiement unique</b> : pas d'abonnement mensuel, l'accès reste illimité dans le temps.</p></div>
         <div class="card"><h3>Mes paiements</h3>${S.payments.length ? `<div class="table-wrap"><table class="t"><tr><th>Date</th><th>Parcours</th><th>Montant</th><th>État</th></tr>${S.payments.map((x) => `<tr><td>${esc(fmtDate(x.created_at))}</td><td>${esc((examByCode(x.exam_code) || {}).name || x.exam_code)}</td><td>${esc(fmtXof(x.amount_xof))}</td><td><span class="badge ${stLabel[x.status][0]}">${stLabel[x.status][1]}</span></td></tr>`).join("")}</table></div>` : `<p class="muted">Aucun paiement.</p>`}</div>
         <button class="btn btn-bad btn-block" data-act="logout">Se déconnecter</button></div></div>`;
+    if (!isAdmin() && !S.offline) recLoad().then((r) => {
+      const box = document.getElementById("recCard"); if (!box) return;
+      box.innerHTML = r ? `<p class="small muted">Si tu oublies ton mot de passe, ce code te permet d'en choisir un nouveau toi-même (écran de connexion › « Mot de passe oublié ? »).</p>
+        <div class="wave-box" style="margin-bottom:8px"><div class="wave-num" style="letter-spacing:.12em">${esc(recFmt(r.code))}</div></div>
+        ${recButtons(r.code)}`
+        : `<p class="small muted">Code indisponible pour le moment. Réessaie plus tard.</p>`;
+    });
   }
   /* ------------------------------------------------------------------ */
   /* Suggestions des membres                                            */
@@ -2522,12 +2536,94 @@
   /* ----- 2. Mot de passe oublié ----- */
   function renderForgot() {
     app.innerHTML = `<div class="auth-wrap"><div class="auth"><div class="card">
-      <h2>Mot de passe oublié</h2><p class="muted small">Indique ton numéro et ton nom. L'administrateur te communiquera un <b>mot de passe provisoire sur WhatsApp</b>, que tu pourras ensuite changer.</p>
+      <h2>Mot de passe oublié</h2>
+      <h3 style="margin:6px 0 4px">🔑 J'ai mon code de secours</h3>
+      <p class="muted small">Ton code de secours (8 caractères, ex. K7P2-M9QX) se trouve là où tu l'as gardé quand l'application te l'a montré :<br>• une <b>capture d'écran</b> dans ta galerie ;<br>• un <b>message</b> (WhatsApp, SMS…) ou une <b>note</b> sur ton téléphone ;<br>• dans <b>« Mon compte »</b>, si tu es encore connecté à LUKOS-REVISION sur un autre téléphone.</p>
+      <form id="recForm" novalidate><label for="rPhone">Numéro de téléphone (celui du compte)</label><input id="rPhone" inputmode="tel" autocomplete="username" placeholder="77 000 00 00" required>
+      <label for="rCode">Code de secours</label><input id="rCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7P2-M9QX" required>
+      <label for="rPass1">Nouveau mot de passe</label><input id="rPass1" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="rPass2">Confirmer le nouveau mot de passe</label><input id="rPass2" type="password" autocomplete="new-password" minlength="6" required>
+      <button class="btn btn-primary btn-block" style="margin-top:16px">Changer mon mot de passe</button><div class="msg" id="rMsg"></div></form>
+      <div class="sep"></div>
+      <h3 style="margin:6px 0 4px">Je n'ai pas mon code</h3><p class="muted small">Indique ton numéro et ton nom. L'administrateur te communiquera un <b>mot de passe provisoire sur WhatsApp</b>, que tu pourras ensuite changer.</p>
       <form id="forgotForm" novalidate><label for="fPhone">Numéro de téléphone (celui du compte)</label><input id="fPhone" inputmode="tel" placeholder="77 000 00 00" required>
       <label for="fName">Prénom et nom</label><input id="fName" maxlength="120" required>
       <button class="btn btn-dark btn-block" style="margin-top:16px">Envoyer ma demande</button><div class="msg" id="fMsg"></div></form>
       <div class="sep"></div><p class="small center">Plus rapide : <a target="_blank" rel="noopener noreferrer" href="https://wa.me/${encodeURIComponent(C.WHATSAPP_NUMBER)}?text=${encodeURIComponent("Bonjour, j'ai oublié mon mot de passe LUKOS-REVISION. Mon numéro de compte est : ")}">écrire à l'assistance sur WhatsApp</a></p>
       <button class="btn btn-ghost btn-block" data-act="auth-mode" data-mode="login">← Retour à la connexion</button></div></div></div>`;
+  }
+  async function doRecover(ev) {
+    ev.preventDefault(); if (busy) return;
+    const msg = document.getElementById("rMsg"), phone = phoneNormalize(document.getElementById("rPhone").value);
+    const code = document.getElementById("rCode").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const a = document.getElementById("rPass1").value, b = document.getElementById("rPass2").value;
+    msg.className = "msg err";
+    if (!phone) return (msg.textContent = "Numéro invalide (70, 75, 76, 77 ou 78 suivi de 7 chiffres).");
+    if (code.length !== 8) return (msg.textContent = "Le code de secours contient 8 caractères (lettres et chiffres).");
+    if (a.length < 6) return (msg.textContent = "Le mot de passe doit contenir au moins 6 caractères.");
+    if (a !== b) return (msg.textContent = "Les deux mots de passe ne correspondent pas.");
+    busy = true; msg.className = "msg"; msg.textContent = "Vérification…";
+    try {
+      const { data, error } = await sb.rpc("lk_recover_password", { p_phone: phone, p_code: code, p_password: a });
+      if (error) { msg.className = "msg err"; msg.textContent = errText(error); return; }
+      if (data === "limit") { msg.className = "msg err"; msg.textContent = "Trop d'essais. Réessaie dans une heure, ou demande un mot de passe provisoire ci-dessous."; return; }
+      if (data !== "ok") { msg.className = "msg err"; msg.textContent = "Numéro ou code de secours incorrect. Vérifie le code dans ton message WhatsApp."; return; }
+      msg.className = "msg ok"; msg.textContent = "✅ Mot de passe changé. Connexion…";
+      const r = await sb.auth.signInWithPassword({ email: authEmail(phone), password: a });
+      if (r.error) { S.authMode = "login"; renderAuth(); toast("Mot de passe changé ✓ Connecte-toi avec ton nouveau mot de passe.", "ok"); return; }
+      S.session = r.data.session; S.rec = null; await afterLogin();
+      toast("Mot de passe changé ✓ Ton code de secours a été renouvelé : note le nouveau.", "ok");
+    } catch (e) { msg.className = "msg err"; msg.textContent = errText(e); }
+    finally { busy = false; }
+  }
+  /* Code de secours : affiché une fois (inscription, ou première connexion après sa mise en place), puis dans « Mon compte » */
+  async function recLoad() {
+    if (!S.session || !S.profile || isAdmin() || S.offline) return null;
+    if (S.rec && S.rec.uid === S.session.user.id) return S.rec;
+    try {
+      const { data, error } = await sb.rpc("lk_my_recovery_code");
+      if (error || !Array.isArray(data) || !data.length) return null;
+      return (S.rec = { uid: S.session.user.id, code: data[0].code, ack: !!data[0].ack });
+    } catch (e) { return null; }
+  }
+  const recFmt = (c) => String(c || "").slice(0, 4) + "-" + String(c || "").slice(4);
+  const recText = (c) => `🔑 Mon code de secours LUKOS-REVISION : ${recFmt(c)}\nNuméro du compte : ${phonePretty(S.profile.phone)}\nEn cas de mot de passe oublié : écran de connexion › « Mot de passe oublié ? » › « J'ai mon code de secours ».`;
+  /* WhatsApp sans destinataire imposé : le candidat choisit lui-même la discussion (lui-même, un proche…) */
+  const recWa = (c) => "https://wa.me/?text=" + encodeURIComponent(recText(c));
+  /* Bouton « Enregistrer » : partage du téléphone (SMS, notes, e-mail, WhatsApp…), sinon copie */
+  function recShare(el) {
+    const r = S.rec; if (!r) return;
+    if (navigator.share) { navigator.share({ title: "Code de secours LUKOS-REVISION", text: recText(r.code) }).catch(() => {}); return; }
+    copyText(recText(r.code), el);
+  }
+  const recButtons = (c) => `<button type="button" class="btn btn-primary btn-block" data-act="rec-share">📤 Enregistrer le code (notes, SMS, e-mail…)</button>
+      <div class="row" style="gap:8px;margin-top:8px"><a class="btn btn-ghost" style="flex:1" target="_blank" rel="noopener noreferrer" href="${esc(recWa(c))}">💬 WhatsApp</a>
+      <button type="button" class="btn btn-ghost" style="flex:1" data-act="copy-txt" data-v="${esc(recFmt(c))}" data-l="Code de secours">📋 Copier</button></div>`;
+  async function showRecovery() {
+    if (document.getElementById("recOverlay") || document.getElementById("welOverlay") || exRunning()) return false;
+    const r = await recLoad(); if (!r || r.ack) return false;
+    if (document.getElementById("recOverlay") || document.getElementById("welOverlay")) return true;
+    const box = document.createElement("div");
+    box.id = "recOverlay"; box.className = "wel-overlay";
+    box.innerHTML = `<div class="wel-box" role="dialog" aria-modal="true" aria-labelledby="recT">
+      <div class="wel-badge" aria-hidden="true" style="font-size:2rem">🔑</div>
+      <p class="wel-kicker">CODE DE SECOURS</p>
+      <h2 id="recT" style="letter-spacing:.12em">${esc(recFmt(r.code))}</h2>
+      <p class="wel-sub">Garde ce code : si tu oublies ton mot de passe, il te permet d'en choisir un nouveau <b>toi-même, tout de suite</b>, sans attendre l'administrateur.</p>
+      <p class="small" style="margin:0 0 10px"><b>Le plus simple : fais une capture d'écran maintenant</b> 📸, ou garde-le avec un des boutons ci-dessous.</p>
+      ${recButtons(r.code)}
+      <p class="small muted" style="margin:10px 0 0">Tu le retrouveras aussi dans « Mon compte » tant que tu es connecté.</p>
+      <button type="button" class="btn btn-dark btn-block" style="margin-top:12px" data-act="rec-ok">✓ J'ai noté mon code</button></div>`;
+    document.body.appendChild(box);
+    document.documentElement.classList.add("inst-lock");
+    return true;
+  }
+  function closeRecovery() {
+    if (S.rec) S.rec.ack = true;
+    sb.rpc("lk_recovery_ack").then(() => {}, () => {});
+    const o = document.getElementById("recOverlay"); if (o) o.remove();
+    document.documentElement.classList.remove("inst-lock");
+    setTimeout(showWelcome, 500);
   }
   async function doForgot(ev) {
     ev.preventDefault();
@@ -2741,6 +2837,8 @@
     if (act === "rep-set") { sb.rpc("lk_admin_set_report", { p_report: Number(el.dataset.id), p_status: el.dataset.v }).then(({ error }) => { if (error) toast(errText(error), "err"); else route(); }); return true; }
     if (/^sup-/.test(act)) { supportAction(act, el); return true; }
     if (act === "wel-close") { closeWelcome(el.dataset.code); return true; }
+    if (act === "rec-ok") { closeRecovery(); return true; }
+    if (act === "rec-share") { recShare(el); return true; }
     if (act === "dash-per") { AD.dashPer = Number(el.dataset.n) || 14; if (AD.dash) { AD.dash.per = AD.dashPer; dashChart(); } return true; }
     if (act === "dev-retry") { el.disabled = true; S.deviceBlocked = false; checkDevice().then(() => { if (S.deviceBlocked) { toast("Tes appareils ne sont pas encore libérés. Réessaie dans quelques minutes.", "err"); renderDeviceBlocked(); } else { toast("Appareils libérés : bienvenue !", "ok"); route(); } }, () => { S.deviceBlocked = true; renderDeviceBlocked(); }); return true; }
     return false;
@@ -3079,7 +3177,7 @@
   document.addEventListener("change", (ev) => { const el = ev.target; if (el.matches && el.matches('select[data-act="ad-enr"]')) setEnrollment(el); });
   document.addEventListener("submit", (ev) => {
     const id = ev.target.id;
-    const map = { loginForm: doLogin, signupForm: doSignup, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
+    const map = { loginForm: doLogin, signupForm: doSignup, recForm: doRecover, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
     if (map[id]) return map[id](ev);
     if (ev.target.dataset.examForm) { ev.preventDefault(); saveExam(ev.target); }
   });
@@ -3183,7 +3281,7 @@
     { id: "connexion", t: "Me connecter", k: ["connexion", "connecter", "me connecter", "se connecter", "identifiant", "numero ou mot de passe incorrect", "trop de tentatives", "je n arrive pas a me connecter"],
       a: () => `Pour te connecter :\n• Saisis le numéro de téléphone utilisé à l'inscription (ex. 77 000 00 00) et ton mot de passe.\n• « Numéro ou mot de passe incorrect » : vérifie le numéro, puis l'œil 👁 pour voir ce que tu tapes.\n• « Trop de tentatives » : patiente quelques minutes avant de réessayer.\n• Mot de passe oublié : touche « Mot de passe oublié ? » sous le bouton de connexion.` },
     { id: "oubli", t: "Mot de passe oublié", k: ["mot de passe oublie", "oublie mon mot de passe", "oublie", "perdu mon mot de passe", "mot de passe provisoire", "reinitialiser"],
-      a: () => `Si tu as oublié ton mot de passe :\n• Sur l'écran de connexion, touche « Mot de passe oublié ? ».\n• Indique ton numéro et ton prénom et nom, puis « Envoyer ma demande ».\n• L'administrateur t'envoie un mot de passe provisoire sur WhatsApp.\n• Connecte-toi avec : l'application te demandera aussitôt d'en choisir un nouveau.\nPlus rapide : écris directement à l'assistance sur WhatsApp au ${jWaNum()}.` },
+      a: () => `Si tu as oublié ton mot de passe :\n• Sur l'écran de connexion, touche « Mot de passe oublié ? ».\n• Tu as ton code de secours (8 caractères : sur ta capture d'écran, dans ta note ou ton message, ou dans « Mon compte » sur un autre téléphone) ? Remplis « J'ai mon code de secours » : tu choisis ton nouveau mot de passe tout de suite.\n• Sinon, dans « Je n'ai pas mon code », indique ton numéro et ton prénom et nom, puis « Envoyer ma demande ».\n• L'administrateur t'envoie un mot de passe provisoire sur WhatsApp.\n• Connecte-toi avec : l'application te demandera aussitôt d'en choisir un nouveau.\nPlus rapide : écris directement à l'assistance sur WhatsApp au ${jWaNum()}.` },
     { id: "changer_mdp", t: "Changer mon mot de passe", k: ["changer mon mot de passe", "changer le mot de passe", "modifier mot de passe", "nouveau mot de passe", "mot de passe"],
       to: () => "#/profil", a: () => `Pour changer ton mot de passe :\n• Ouvre « Mon compte ».\n• Dans « Changer de mot de passe », saisis le nouveau mot de passe deux fois (6 caractères minimum).\n• Touche « Modifier le mot de passe ».` },
     { id: "infos", t: "Corriger mon nom ou mon service", k: ["modifier mon nom", "changer mon nom", "erreur dans mon nom", "corriger mon nom", "changer mon numero", "modifier mes informations", "mon prenom", "changer de service"],
@@ -3779,7 +3877,9 @@
   /* Limites du mode essai (modifiables ici) */
   const TRIAL_LIM = { perSubject: 3, quiz: 5, exam: 5, ia: 5 };
   const trialUsed = (code) => !!(S.trialDone && S.trialDone[code]);
-  const trialOk = (e) => !!(e && S.profile && !isAdmin() && !S.profile.is_blocked && e.is_open && !hasAccess(e.code) && !trialUsed(e.code) && !(S.enr[e.code] && S.enr[e.code].status === "suspended"));
+  const TRIAL_DAYS = 7;   // même durée que la règle questions_trial_read de Supabase
+  const trialExpired = () => !!(S.profile && S.profile.created_at && Date.now() - new Date(S.profile.created_at).getTime() > TRIAL_DAYS * 864e5);
+  const trialOk = (e) => !!(e && S.profile && !isAdmin() && !S.profile.is_blocked && e.is_open && !hasAccess(e.code) && !trialUsed(e.code) && !trialExpired() && !(S.enr[e.code] && S.enr[e.code].status === "suspended"));
   const inTrial = (code) => !hasAccess(code) && trialOk(examByCode(code));
   /* Données de l'essai : toutes les matières du parcours (visibles), mais seulement les
      questions marquées « is_trial » (3 par matière au maximum). Même forme que loadExamData,
