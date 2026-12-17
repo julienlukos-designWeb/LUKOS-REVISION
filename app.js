@@ -390,6 +390,7 @@
       if (p[0] === "droit" && COURSES[p[1]] && COURSES[p[1]].offered) { crsUse(p[1]); if (crsOk(CRS)) track(p[1], "cours"); return await renderCourse(p[2]); }
       if (p[0] === "profil") return renderProfile();
       if (p[0] === "suggestions") return await renderSuggestions();
+      if (p[0] === "envoyer") return await renderContrib(p[1]);
       if (p[0] === "admin") return isAdmin() ? await renderAdmin(p[1] || "tableau") : go("#/");
       return renderHome();
     } catch (e) {
@@ -609,6 +610,7 @@
       ${actBanner(true)}
       ${!isAdmin() && S.profile.service === null ? serviceCard() : ""}
       ${homeExamLists()}
+      ${isAdmin() ? "" : `<a class="ex-banner" href="#/envoyer"><span class="ex-ico" aria-hidden="true">📤</span><span><b>Partage tes documents</b><small>Cours, sujets, annales… envoie-les pour enrichir les parcours de tous les candidats.</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
     setTimeout(() => { showRecovery().then((shown) => { if (!shown) showWelcome(); }, () => showWelcome()); }, 400);
     qdjFill();
@@ -865,6 +867,7 @@
       ${courseOfExam(exam.code) ? `<a class="ex-banner crs-banner" href="#/p/${exam.code}/cours"><span class="ex-ico" aria-hidden="true">📘</span><span><b>${coursesOfExam(exam.code).length > 1 ? coursesOfExam(exam.code).length + " cours à lire" : "Cours complet"}</b><small>${esc(coursesOfExam(exam.code).map((c) => c.name).join(" · "))} — avec ta progression${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       ${sujetsOfExam(exam.code) ? `<a class="ex-banner ann-banner" href="#/p/${exam.code}/sujets"><span class="ex-ico" aria-hidden="true">✍️</span><span><b>Sujets corrigés</b><small>${esc(sujetsOfExam(exam.code).full)} — énoncé puis corrigé${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
       <a class="ex-banner" href="#/p/${exam.code}/examen"><span class="ex-ico" aria-hidden="true">🎓</span><span><b>Simulateur d'examen</b><small>${d.trial ? "Essai : " + TRIAL_LIM.exam + " questions" : "10 à 30 questions"}, réponses rédigées, chronométré, corrigé et noté sur 20</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>
+      ${isAdmin() ? "" : `<a class="ex-banner" href="#/envoyer/${esc(exam.code)}"><span class="ex-ico" aria-hidden="true">📤</span><span><b>Tu as des documents ${esc(exam.name)} ?</b><small>Cours, sujets, annales, corrigés… envoie-les à l'administrateur pour les ajouter au parcours.</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`}
       <div class="grid-2">
         <div><div class="section-title"><h2>Matières</h2><a href="#/p/${exam.code}/matieres" class="small">Tout voir →</a></div>
           <div class="subject-list">${d.subjects.slice(0, 6).map((s, i) => subjectRow(exam, d, s, i)).join("") || emptyBox("Aucune question n'a encore été publiée pour ce parcours.")}</div></div>
@@ -1262,6 +1265,119 @@
       catch (e) { drop.classList.remove("busy"); toast(e.message, "err"); }
     });
   }
+  /* ------------------------------------------------------------------ */
+  /* Documents partagés par les candidats (bucket privé lukos-contrib)  */
+  /* ------------------------------------------------------------------ */
+  const CONTRIB_MAX = 10 * 1024 * 1024;
+  const CONTRIB_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+  const CONTRIB_ST = { received: ["warn", "Reçu · en cours de relecture"], added: ["ok", "Ajouté au parcours ✓"], rejected: ["bad", "Non retenu"] };
+  const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " Mo" : Math.max(1, Math.round(n / 1024)) + " Ko");
+  async function renderContrib(pre) {
+    homeBottomNav("home");
+    if (S.offline) { app.innerHTML = `<h1>Partager un document</h1><div class="card center"><h2>Hors connexion</h2><p>Connecte-toi à Internet pour envoyer un document.</p></div>`; return; }
+    const mine = await sb.from("lk_contributions").select("id,exam_code,description,file_name,status,admin_note,created_at").order("created_at", { ascending: false }).limit(50);
+    const rows = mine.error ? [] : mine.data || [];
+    app.innerHTML = `<h1>📤 Partager un document</h1>
+      <div class="card" style="margin-bottom:14px">
+        <h3 style="margin-top:0">🎯 Pourquoi partager tes documents ?</h3>
+        <p>L'objectif est d'<b>enrichir les parcours LUKOS-REVISION</b> avec des documents utiles à tous les candidats de ton corps : <b>cours, sujets et annales d'examens, corrigés, fiches de révision, textes officiels</b>. Plus il y a de bons documents, mieux tout le monde se prépare.</p>
+        <h3>Comment ça marche</h3>
+        <ol style="margin:0 0 10px;padding-left:20px">
+          <li>Tu choisis le parcours concerné et tu envoies ton document (PDF ou photo, ${fmtSize(CONTRIB_MAX)} au maximum).</li>
+          <li>L'administrateur le relit. S'il est utile et fiable, il l'ajoute au parcours : questions, annales ou document PDF.</li>
+          <li>Tu suis l'état de ton envoi en bas de cette page : <b>Reçu</b>, <b>Ajouté</b> ou <b>Non retenu</b>.</li>
+        </ol>
+        <div class="feedback bad" style="margin:0"><b>⚠️ À ne pas envoyer :</b> documents classés ou confidentiels, documents contenant des informations personnelles (noms, matricules, notes ou adresses de collègues), copies de livres payants.</div>
+        <p class="small muted" style="margin:10px 0 0">🔒 Ton document n'est pas publié tel quel : seul l'administrateur le voit. Il n'est jamais montré aux autres candidats avec ton nom.</p>
+      </div>
+      <form id="contribForm" class="card" novalidate>
+        <label for="ctExam">Parcours concerné</label>
+        <select id="ctExam" required><option value="">Choisis le parcours…</option>${S.exams.map((e) => `<option value="${esc(e.code)}" ${e.code === pre ? "selected" : ""}>${esc(e.name)}${e.full_name ? " — " + esc(e.full_name) : ""}</option>`).join("")}</select>
+        <label for="ctDesc">Description du document</label>
+        <textarea id="ctDesc" rows="3" maxlength="500" placeholder="Ex. : Sujet de l'examen CAT-2 2025 avec corrigé" required></textarea>
+        <label for="ctFile">Fichier (PDF ou photo, ${fmtSize(CONTRIB_MAX)} max)</label>
+        <input id="ctFile" type="file" accept="application/pdf,image/*" required>
+        <p class="hint">Plusieurs pages en photo ? Envoie-les une par une avec la même description, ou rassemble-les d'abord en un seul PDF.</p>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="ctOk"> Je confirme que ce document ne contient ni information confidentielle ni donnée personnelle de collègues, et que je peux le partager.</label>
+        <button class="btn btn-primary btn-block" style="margin-top:14px">📤 Envoyer le document</button><div class="msg" id="ctMsg"></div>
+      </form>
+      <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Mes envois</h3>
+        ${rows.length ? rows.map((x) => { const st = CONTRIB_ST[x.status] || ["", x.status];
+          return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="row between"><b>${esc(examName(x.exam_code))}</b><span class="badge ${st[0]}">${esc(st[1])}</span></div>
+            <div class="small">${esc(x.description)}</div><div class="small muted">${esc(x.file_name || "")} · envoyé le ${esc(fmtDate(x.created_at))}</div>
+            ${x.admin_note ? `<div class="small" style="margin-top:4px">💬 <b>Réponse de l'administrateur :</b> ${esc(x.admin_note)}</div>` : ""}</div>`; }).join("")
+          : `<p class="muted" style="margin:0">Tu n'as encore envoyé aucun document.</p>`}
+      </div>`;
+  }
+  async function submitContrib(ev) {
+    ev.preventDefault(); if (busy) return;
+    const msg = document.getElementById("ctMsg"); msg.className = "msg err";
+    const exam = document.getElementById("ctExam").value, desc = document.getElementById("ctDesc").value.trim();
+    const f = (document.getElementById("ctFile").files || [])[0];
+    if (!exam) return (msg.textContent = "Choisis le parcours concerné.");
+    if (desc.length < 5) return (msg.textContent = "Décris le document en quelques mots (ex. : sujet, année, matière).");
+    if (!f) return (msg.textContent = "Choisis le fichier à envoyer.");
+    const type = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "");
+    if (!CONTRIB_TYPES.includes(type)) return (msg.textContent = "Format non accepté : envoie un PDF ou une photo (JPG, PNG).");
+    if (f.size > CONTRIB_MAX) return (msg.textContent = `Fichier trop lourd (${fmtSize(f.size)}). Maximum : ${fmtSize(CONTRIB_MAX)}.`);
+    if (!document.getElementById("ctOk").checked) return (msg.textContent = "Coche la case de confirmation pour envoyer.");
+    busy = true; msg.className = "msg"; msg.textContent = "Envoi en cours… garde l'application ouverte.";
+    const btn = ev.target.querySelector("button"); if (btn) btn.disabled = true;
+    try {
+      const ext = (f.name.match(/\.([A-Za-z0-9]{2,5})$/) || [, type === "application/pdf" ? "pdf" : "jpg"])[1].toLowerCase();
+      const path = S.session.user.id + "/" + exam + "-" + Date.now() + "." + ext;
+      const up = await sb.storage.from("lukos-contrib").upload(path, f, { contentType: type, upsert: false });
+      if (up.error) throw new Error(/size|large|payload/i.test(up.error.message || "") ? "Fichier trop lourd." : /mime|type/i.test(up.error.message || "") ? "Format non accepté : envoie un PDF ou une photo." : up.error.message);
+      const { error } = await sb.rpc("lk_submit_contribution", { p_exam: exam, p_desc: desc, p_path: path, p_name: f.name, p_mime: type, p_size: f.size });
+      if (error) throw error;
+      toast("Merci ! Ton document est bien envoyé à l'administrateur ✓", "ok");
+      await renderContrib(exam); window.scrollTo(0, 0);
+    } catch (e) { msg.className = "msg err"; msg.textContent = errText(e); }
+    finally { busy = false; if (btn) btn.disabled = false; }
+  }
+  /* Admin : documents reçus */
+  async function adContrib(body) {
+    refreshBadges(true);
+    const f = AD.ctF || "received";
+    const { data, error } = await sb.rpc("lk_admin_contributions", { p_status: f === "tous" ? null : f });
+    if (error) { body.innerHTML = `<div class="card"><p class="msg err">${esc(errText(error))}</p></div>`; return; }
+    const rows = data || [];
+    const fb = (k, l) => `<button class="btn btn-sm ${f === k ? "btn-primary" : "btn-ghost"}" data-act="ct-f" data-f="${k}">${l}</button>`;
+    const wa = (x) => x.phone ? "https://wa.me/" + digits(x.phone) + "?text=" + encodeURIComponent(`Bonjour ${x.first_name || ""}, ici LUKOS-REVISION. Merci pour le document envoyé le ${new Date(x.created_at).toLocaleDateString("fr-FR")} pour le parcours ${examName(x.exam_code)} (« ${trunc(String(x.description || ""), 200)} »).\n`) : "";
+    body.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="row between"><p style="margin:0"><b>${rows.length}</b> document(s)</p>
+        <div class="row">${fb("received", "À relire")}${fb("added", "Ajoutés")}${fb("rejected", "Non retenus")}${fb("tous", "Tous")}</div></div></div>
+      ${rows.length ? rows.map((x) => { const st = CONTRIB_ST[x.status] || ["", x.status];
+        return `<div class="card sug-adm ${x.status === "received" ? "unread" : ""}">
+        <div class="row between"><div><b>${esc(((x.first_name || "") + " " + (x.last_name || "")).trim() || "Compte supprimé")}</b> <span class="badge ${st[0]}">${esc(st[1])}</span>
+          <div class="small muted">📞 ${esc(phonePretty(x.phone))} · ${esc(examName(x.exam_code))} · envoyé le ${esc(fmtDate(x.created_at))}</div></div></div>
+        <p class="sug-msg">${esc(x.description)}</p>
+        <p class="small muted" style="margin:0 0 8px">📎 ${esc(x.file_name || "fichier")} · ${x.size_bytes ? esc(fmtSize(x.size_bytes)) : ""}${x.admin_note ? ` · 💬 ${esc(x.admin_note)}` : ""}</p>
+        <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn btn-sm btn-primary" data-act="ct-open" data-path="${esc(x.file_path)}">📂 Ouvrir le document</button>
+          ${x.phone ? `<a class="btn btn-sm btn-ghost" href="${esc(wa(x))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
+          ${x.status !== "added" ? `<button class="btn btn-sm btn-ok" data-act="ct-set" data-id="${x.id}" data-s="added">✓ Ajouté au parcours</button>` : ""}
+          ${x.status !== "rejected" ? `<button class="btn btn-sm btn-bad" data-act="ct-set" data-id="${x.id}" data-s="rejected">✕ Non retenu</button>` : ""}
+          ${x.status !== "received" ? `<button class="btn btn-sm btn-ghost" data-act="ct-set" data-id="${x.id}" data-s="received">↺ Remettre à relire</button>` : ""}</div></div>`; }).join("")
+        : `<div class="card center"><p class="muted" style="margin:0">${f === "received" ? "Aucun document à relire." : "Aucun document dans cette liste."}</p></div>`}`;
+  }
+  async function contribAdmin(act, el) {
+    if (act === "ct-f") { AD.ctF = el.dataset.f; const b = document.getElementById("adminBody"); if (b) await adContrib(b); return; }
+    if (act === "ct-open") {
+      const w = window.open("", "_blank");
+      const { data, error } = await sb.storage.from("lukos-contrib").createSignedUrl(el.dataset.path, 300);
+      if (error || !data) { if (w) w.close(); throw error || new Error("Document introuvable"); }
+      if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+      return;
+    }
+    if (act === "ct-set") {
+      const s = el.dataset.s;
+      let note = null;
+      if (s !== "received") { note = prompt(s === "added" ? "Message pour le candidat (facultatif) :" : "Pourquoi n'est-il pas retenu ? (visible par le candidat, facultatif)", s === "added" ? "Merci, ton document a été ajouté au parcours !" : ""); if (note === null) return; }
+      const { error } = await sb.rpc("lk_admin_set_contribution", { p_id: Number(el.dataset.id), p_status: s, p_note: note });
+      if (error) throw error;
+      toast("Envoi mis à jour.", "ok");
+      const b = document.getElementById("adminBody"); if (b) await adContrib(b);
+    }
+  }
   async function uploadProof(payId) {
     const uid = S.session.user.id, path = uid + "/" + String(payId).replace(/[^\w-]/g, "") + "-" + Date.now() + ".jpg";
     const up = await sb.storage.from(PROOF_BUCKET).upload(path, PAY.blob, { contentType: "image/jpeg", upsert: false, cacheControl: "3600" });
@@ -1474,13 +1590,13 @@
   /* L'Admin est rangée en 5 espaces ; chaque onglet garde son adresse #/admin/<onglet>. */
   const ADMIN_SPACES = [
     { k: "accueil", label: "Tableau de bord", ic: "home", tabs: [["tableau", "Tableau de bord", null, "home"], ["direct", "Rapport du jour (direct)", null, "clock"], ["sauvegarde", "Sauvegarde Excel", null, "upload"]] },
-    { k: "traiter", label: "À traiter", ic: "bell", tabs: [["paiements", "Paiements", "payments", "cash"], ["assistance", "Assistance", "support", "key"], ["signalements", "Signalements", "reports", "flag"], ["suggestions", "Suggestions", "suggestions", "idea"], ["expires", "Comptes expirés", "expired", "clock"]] },
+    { k: "traiter", label: "À traiter", ic: "bell", tabs: [["paiements", "Paiements", "payments", "cash"], ["assistance", "Assistance", "support", "key"], ["signalements", "Signalements", "reports", "flag"], ["suggestions", "Suggestions", "suggestions", "idea"], ["documents-recus", "Documents reçus", "contrib", "upload"], ["expires", "Comptes expirés", "expired", "clock"]] },
     { k: "membres", label: "Membres", ic: "users", tabs: [["candidats", "Candidats"]] },
     { k: "stats", label: "Statistiques", ic: "chart", tabs: [["statistiques", "Statistiques d'usage"]] },
     { k: "contenu", label: "Contenu", ic: "book", tabs: [["contenu", "Questions"], ["documents", "Documents"], ["parcours", "Parcours & prix"]] },
     { k: "journal", label: "Journal", ic: "list", tabs: [["journal", "Journal des actions"]] }
   ];
-  const BADGE_KEYS = ["payments", "support", "reports", "suggestions", "expired"];
+  const BADGE_KEYS = ["payments", "support", "reports", "suggestions", "expired", "contrib"];
   const badgeTotal = () => BADGE_KEYS.reduce((a, k) => a + Number((AD.badges || {})[k] || 0), 0);
   function badgeVal(key) { return key === "traiter" ? badgeTotal() : Number((AD.badges || {})[key] || 0); }
   function paintBadges() {
@@ -1512,7 +1628,7 @@
       <div id="adminBody"><div class="center-load"><div class="spinner"></div></div></div></div>`;
     paintBadges(); refreshBadges(true);
     const body = document.getElementById("adminBody");
-    const fn = { sauvegarde: adBackup, direct: adToday, statistiques: adStats, tableau: adDash, paiements: adPayments, candidats: adPeople, expires: adExpired, contenu: adContent, documents: adDocs, parcours: adExams, suggestions: adSuggestions, signalements: adReports, assistance: adSupport, journal: adLog }[tab] || adDash;
+    const fn = { sauvegarde: adBackup, direct: adToday, statistiques: adStats, tableau: adDash, paiements: adPayments, candidats: adPeople, expires: adExpired, contenu: adContent, documents: adDocs, parcours: adExams, suggestions: adSuggestions, "documents-recus": adContrib, signalements: adReports, assistance: adSupport, journal: adLog }[tab] || adDash;
     await fn(body);
   }
   const examName = (c) => (examByCode(c) || {}).name || c;
@@ -3125,6 +3241,7 @@
       if (act === "reload") return location.reload();
       if (act === "retry-online") { if (!navigator.onLine) return toast("Toujours pas de connexion Internet.", "err"); await leaveOffline(); if (S.offline) toast("Connexion impossible pour le moment.", "err"); return; }
       if (act === "logout") return logout();
+      if (/^ct-/.test(act)) return await contribAdmin(act, el);
       if (act === "sug-f") { AD.sugF = el.dataset.f; const b = document.getElementById("adminBody"); if (b) await adSuggestions(b); return; }
       if (act === "sug-read") return await sugAdmin(act, el.dataset.id);
       if (act === "sug-del") { if (!confirm("Supprimer définitivement cette suggestion ?")) return; return await sugAdmin(act, el.dataset.id); }
@@ -3177,7 +3294,7 @@
   document.addEventListener("change", (ev) => { const el = ev.target; if (el.matches && el.matches('select[data-act="ad-enr"]')) setEnrollment(el); });
   document.addEventListener("submit", (ev) => {
     const id = ev.target.id;
-    const map = { loginForm: doLogin, signupForm: doSignup, recForm: doRecover, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
+    const map = { loginForm: doLogin, signupForm: doSignup, recForm: doRecover, contribForm: submitContrib, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
     if (map[id]) return map[id](ev);
     if (ev.target.dataset.examForm) { ev.preventDefault(); saveExam(ev.target); }
   });
