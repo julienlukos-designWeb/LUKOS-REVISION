@@ -798,7 +798,7 @@
   }
   setInterval(() => { if (document.visibilityState === "visible") checkActivation(false); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkActivation(true); });
-  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "annales", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche", incontournables: "revision" };
+  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "sujets", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche", incontournables: "incontournables" };
   async function renderExam(code, page, rest) {
     const exam = examByCode(code);
     document.body.className = "exam-" + code;
@@ -1948,7 +1948,7 @@
     const daily = u.daily || [], max = Math.max(1, ...daily.map((d) => Number(d.n || 0)));
     const since = u.since ? new Date(u.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
     const bk = u.by_kind || {};
-    const parts = [["revision", "Révision (fiches)", "book", "#1F6FD8"], ["cours", "Cours", "file", "#1B3A6B"], ["annales", "Annales", "list", "#9A6200"], ["quiz", "Quiz ouverts", "target", "#F28C1E"], ["quiz_done", "Quiz terminés", "check", "#13804A"], ["examen", "Examens blancs ouverts", "clock", "#7B2BE2"], ["exam_done", "Examens blancs remis", "check", "#5A1EA9"], ["ia", "Julien – IA", "idea", "#0E9AA7"], ["essai", "Essai gratuit", "gift", "#C2185B"], ["documents", "Documents PDF", "file", "#5B6B82"], ["recherche", "Recherche", "search", "#0B1F3A"]];
+    const parts = [["revision", "Révision (fiches)", "book", "#1F6FD8"], ["cours", "Cours", "file", "#1B3A6B"], ["annales", "Annales", "list", "#9A6200"], ["incontournables", "Incontournables", "bolt", "#D9480F"], ["sujets", "Sujets corrigés", "list", "#7A4B00"], ["quiz", "Quiz ouverts", "target", "#F28C1E"], ["quiz_done", "Quiz terminés", "check", "#13804A"], ["examen", "Examens blancs ouverts", "clock", "#7B2BE2"], ["exam_done", "Examens blancs remis", "check", "#5A1EA9"], ["ia", "Julien – IA", "idea", "#0E9AA7"], ["essai", "Essai gratuit", "gift", "#C2185B"], ["documents", "Documents PDF", "file", "#5B6B82"], ["recherche", "Recherche", "search", "#0B1F3A"]];
     const pmax = Math.max(1, ...parts.map(([k]) => Number((bk[k] || {}).n || 0)));
     const ex = u.by_exam || {};
     const wa = (ph) => { const d = String(ph || "").replace(/\D/g, ""); return d.length === 9 ? "221" + d : d; };
@@ -1985,14 +1985,54 @@
           ${(u.top_members || []).length ? `<ol class="st-top">${u.top_members.map((m, i) => `<li><span class="st-rank r${i < 3 ? i + 1 : 0}">${i + 1}</span><p><b>${esc(m.name)}</b><small>${m.service ? esc(serviceLabel(m.service)) + " · " : ""}${nf(m.quiz)} quiz · ${nf(m.exams)} examen(s) · ${nf(m.days)} jour(s) actif(s)</small></p></li>`).join("")}</ol>` : emptyBox("Pas encore assez de données.")}
         </section>
       </div>
+      <section class="adp st-sec" id="st-who"><h2>🔎 Qui ouvre quoi ?</h2><div id="cuBox"><div class="center-load"><div class="spinner"></div></div></div><div id="whoOut"></div></section>
       ${libStatsHtml(lib)}
       ${trialStatsHtml(tr)}
       <section class="adp st-sec" id="st-never"><h2>Activés sans quiz ni examen (${nf(nu.length)})</h2><p class="muted small">Ils ont payé ou reçu un parcours mais n'ont encore fait aucun quiz ni examen blanc. Un message peut les aider à démarrer.</p>
         ${nu.length ? `<div class="st-never">${nu.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(examName(m.exam))} · ${esc(phonePretty(m.phone))}${m.activated_at ? " · activé le " + esc(fmtDate(m.activated_at)) : ""}</small></p>${wa(m.phone) ? `<a class="btn btn-ok btn-sm" target="_blank" rel="noopener" href="https://wa.me/${wa(m.phone)}?text=${waMsg}">WhatsApp</a>` : ""}</div>`).join("")}</div>
           ${nu.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${nu.length - 20} autres</button>` : ""}` : emptyBox("Tous les membres activés ont commencé. Bravo !")}
       </section>`;
+    cuRender();
   }
 
+  /* « Qui ouvre quoi ? » : nombre de membres par parcours et par partie ; un nombre touché affiche la liste des membres */
+  const CU_COLS = [["revision", "Fiches"], ["incontournables", "Incontour­nables"], ["cours", "Cours"], ["annales", "Annales"], ["sujets", "Sujets"], ["documents", "PDF"], ["quiz", "Quiz"], ["examen", "Examens"], ["ia", "Julien IA"]];
+  const CU_KIND = { revision: "Fiches de révision", incontournables: "Incontournables", cours: "Cours", annales: "Annales", sujets: "Sujets corrigés", documents: "Documents PDF", quiz: "Quiz", examen: "Examens blancs", ia: "Julien – IA", recherche: "Recherche", essai: "Essai gratuit" };
+  const cuName = (code) => (examByCode(code) ? examByCode(code).name : (LIB_META[code] || {}).short || (COURSES[code] || {}).name || code);
+  async function cuRender() {
+    const box = document.getElementById("cuBox"); if (!box) return;
+    const days = AD.cuDays === undefined ? 30 : AD.cuDays;
+    const { data, error } = await sb.rpc("lk_admin_content_usage", { p_days: days });
+    if (!document.getElementById("cuBox")) return;
+    if (error) { box.innerHTML = `<p class="msg err">${esc(errText(error))}</p>`; return; }
+    const m = new Map(); (data || []).forEach((r) => m.set(r.exam_code + "|" + r.kind, r));
+    const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+    const cell = (code, k) => { const r = m.get(code + "|" + k); return r && Number(r.users) ? `<td><button type="button" class="linkbtn" data-act="who" data-e="${esc(code)}" data-k="${esc(k)}" title="${nf(r.n)} ouverture(s)"><b>${nf(r.users)}</b></button></td>` : `<td class="muted">—</td>`; };
+    const pb = (v, l) => `<button type="button" class="btn btn-sm ${days === v ? "btn-primary" : "btn-ghost"}" data-act="cu-days" data-d="${v === null ? "" : v}">${l}</button>`;
+    const libs = LIB_ORDER.filter((k) => COURSES[k]);
+    box.innerHTML = `<div class="row between" style="flex-wrap:wrap;gap:8px"><p class="muted small" style="margin:0">Nombre de <b>membres différents</b> qui ont ouvert chaque partie. <b>Touche un nombre</b> pour voir la liste des membres.</p><div class="row">${pb(7, "7 jours")}${pb(30, "30 jours")}${pb(null, "Tout")}</div></div>
+      <div class="st-table" style="margin-top:10px"><table><thead><tr><th>Parcours</th>${CU_COLS.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>
+        ${S.exams.map((e) => `<tr><td><b>${esc(e.name)}</b></td>${CU_COLS.map(([k]) => cell(e.code, k)).join("")}</tr>`).join("")}
+      </tbody></table></div>
+      <div class="st-table" style="margin-top:10px"><table><thead><tr><th>Bibliothèque offerte</th><th>Lecture</th><th>Quiz</th></tr></thead><tbody>
+        ${libs.map((k) => `<tr><td><b>${esc(cuName(k))}</b></td>${cell(k, "cours")}${k === "CULTURE-GEN" || k === "LEXIQUE" ? cell(k, "quiz") : `<td class="muted"></td>`}</tr>`).join("")}
+      </tbody></table></div>
+      <p class="small muted" style="margin:8px 0 0">Les incontournables et les sujets corrigés sont comptés séparément depuis le 17 décembre 2026 (avant, ils étaient inclus dans « Fiches » et « Annales »).</p>`;
+  }
+  async function whoOpened(code, kind) {
+    const out = document.getElementById("whoOut"); if (!out) return;
+    const days = AD.cuDays === undefined ? 30 : AD.cuDays;
+    out.innerHTML = `<div class="center-load"><div class="spinner"></div></div>`;
+    out.scrollIntoView({ behavior: "smooth", block: "start" });
+    const { data, error } = await sb.rpc("lk_admin_who_opened", { p_exam: code, p_kind: kind, p_days: days });
+    if (error) { out.innerHTML = `<p class="msg err">${esc(errText(error))}</p>`; return; }
+    const rows = data || [], nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+    const per = days === null ? "depuis le début du suivi" : `sur les ${days} derniers jours`;
+    out.innerHTML = `<div class="card" style="margin-top:12px"><div class="row between"><h3 style="margin:0">${esc(cuName(code))} · ${esc(kind === "cours" && !examByCode(code) ? "Lecture" : CU_KIND[kind] || kind)} : ${nf(rows.length)} membre(s)</h3><button type="button" class="btn btn-sm btn-ghost" data-act="who-close">Fermer</button></div>
+      <p class="small muted" style="margin:4px 0 8px">${esc(per)} · du plus récent au plus ancien</p>
+      ${rows.length ? `<div class="st-never">${rows.map((m, i) => `<div class="st-nrow ${i >= 30 ? "st-more" : ""}"><p><b>${esc(m.name || "—")}</b> ${m.active ? `<span class="badge ok">ACTIVÉ</span>` : `<span class="badge warn">NON ACTIVÉ</span>`}<small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.n)} ouverture(s) sur ${nf(m.days)} jour(s) · dernière le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small></p>${m.phone ? `<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(waTo(m.phone, "Bonjour " + String(m.name || "").split(" ")[0] + ", ici LUKOS-REVISION. "))}">💬</a>` : ""}</div>`).join("")}</div>
+        ${rows.length > 30 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${rows.length - 30} autres</button>` : ""}` : emptyBox("Personne sur cette période.")}</div>`;
+  }
   /* Bibliothèque juridique offerte : membres qui ont ouvert RDG-RSA, Code pénal, Constitution, Code de justice militaire */
   function libStatsHtml(t) {
     if (!t) return `<section class="adp st-sec"><h2>📚 Bibliothèque offerte</h2>${emptyBox("Statistiques indisponibles : exécutez le script 15 sur Supabase.")}</section>`;
@@ -2001,7 +2041,8 @@
     const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean);
     const short = (k) => (LIB_META[k] || {}).short || (COURSES[k] || {}).name || k;
     return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne)</p>
-      <div class="adkpi st-kpi">${libs.map((c) => { const v = pc[c.code] || {}; const m = LIB_META[c.code] || {}; return `<div class="kp"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(c.code))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
+      <p class="small muted" style="margin:0 0 6px">Touche une carte pour voir les membres qui ont ouvert ce texte.</p>
+      <div class="adkpi st-kpi">${libs.map((c) => { const v = pc[c.code] || {}; const m = LIB_META[c.code] || {}; return `<div class="kp" role="button" tabindex="0" style="cursor:pointer" data-act="who" data-e="${esc(c.code)}" data-k="cours"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(c.code))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
       <h3 style="margin:14px 0 6px">Qui a ouvert quoi (${nf(list.length)})</h3>
       ${list.length ? `<div class="st-never">${list.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.days)} jour(s) · dernière ouverture le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small><span class="lib-chips">${LIB_ORDER.filter((k) => (m.courses || []).includes(k)).map((k) => `<span class="lib-chip" style="background:${(LIB_META[k] || {}).s};color:${(LIB_META[k] || {}).d}">${esc(short(k))}</span>`).join("")}</span></p></div>`).join("")}</div>
         ${list.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${list.length - 20} autres</button>` : ""}` : emptyBox("Aucun membre n'a encore ouvert la bibliothèque.")}
@@ -2845,9 +2886,21 @@
     const st = { open: "Nous l'examinons et revenons vers toi.", done: "La correction a été faite dans l'application. Merci beaucoup !", rejected: "Après vérification, la réponse actuelle est conforme au document officiel. Merci quand même pour ta vigilance !" }[r.status] || "";
     return waTo(phone, `Bonjour ${name}, ici l'assistance LUKOS-REVISION.\nMerci pour ton signalement du ${shortDate(r.created_at)} (${r.err_type}) sur : « ${trunc(String(r.label || ""), 160)} ».\nTon message : « ${trunc(String(r.message || ""), 300)} »\n${st}`);
   }
+  function recAdminHtml(rc) {
+    if (!rc) return "";
+    const nf = (n) => Number(n || 0).toLocaleString("fr-FR"), noted = rc.filter((r) => r.ack_at).length, used = rc.filter((r) => r.used_at).length;
+    const st = (r) => r.used_at ? `<span class="badge ok">UTILISÉ</span>` : r.ack_at ? `<span class="badge ok">NOTÉ</span>` : `<span class="badge warn">PAS ENCORE NOTÉ</span>`;
+    return `<div class="card" style="margin-bottom:14px"><h3>🔑 Codes de secours</h3>
+      <p class="small muted">Le code est montré à chaque membre à sa connexion. « Noté » : il a touché « J'ai noté mon code ». « Utilisé » : il a changé lui-même son mot de passe grâce au code. Le code lui-même n'est jamais affiché ici.</p>
+      <div class="adkpi st-kpi"><div class="kp"><small>Ont reçu un code</small><b>${nf(rc.length)}</b></div><div class="kp"><small>L'ont noté</small><b>${nf(noted)}</b></div><div class="kp"><small>L'ont utilisé</small><b>${nf(used)}</b><em>mots de passe changés sans vous</em></div></div>
+      ${rc.length ? `<div class="st-never" style="margin-top:10px">${rc.map((r, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(r.name || "Compte supprimé")}</b> ${st(r)}<small>${esc(phonePretty(r.phone))} · reçu le ${esc(fmtDate(r.created_at))}${r.ack_at ? " · noté le " + esc(fmtDate(r.ack_at)) : ""}${r.used_at ? " · utilisé le " + esc(fmtDate(r.used_at)) : ""}</small></p></div>`).join("")}</div>
+        ${rc.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${rc.length - 20} autres</button>` : ""}` : emptyBox("Aucun membre n'a encore reçu de code.")}
+    </div>`;
+  }
   async function adSupport(body) {
     refreshBadges(true);
-    const [{ data, error }, dv] = await Promise.all([sb.rpc("lk_admin_password_requests"), sb.rpc("lk_admin_device_requests").then((r) => (r.error ? null : r.data), () => null)]);
+    const [{ data, error }, dv, rc] = await Promise.all([sb.rpc("lk_admin_password_requests"), sb.rpc("lk_admin_device_requests").then((r) => (r.error ? null : r.data), () => null),
+      sb.rpc("lk_admin_recovery_list").then((r) => (r.error ? null : r.data), () => null)]);
     if (error) { body.innerHTML = `<div class="card"><p>⚠️ ${esc(/function|lk_admin/i.test(error.message || "") ? "Le script 12_outils.sql n'est pas encore exécuté dans Supabase." : errText(error))}</p></div>`; return; }
     const rows = data || [];
     const devs = dv || [];
@@ -2857,6 +2910,7 @@
         <div class="row"><button class="btn btn-ok btn-sm" data-act="sup-devrel" data-id="${esc(r.id)}" data-wa="${esc(waTo(r.phone, devMsg(r)))}">Libérer</button><button class="btn btn-ghost btn-sm" data-act="sup-devno" data-id="${esc(r.id)}">Refuser</button></div></div>`).join("") : `<p class="small muted" style="margin:0">Aucune demande en attente.</p>`}</div>
       <div class="card" style="margin-bottom:14px"><h3>🔑 Demandes « mot de passe oublié » (${rows.length})</h3>
       ${rows.length ? `<div class="table-wrap"><table class="t"><tr><th>Date</th><th>Nom indiqué</th><th>Téléphone</th><th>Compte trouvé</th><th></th></tr>${rows.map((r) => `<tr><td>${esc(fmtDate(r.created_at))}</td><td>${esc(r.given_name)}</td><td>${esc(phonePretty(r.phone))}</td><td>${r.account_name ? esc(r.account_name) : `<span class="badge bad">Aucun compte à ce numéro</span><div class="sup-sugg small" data-name="${esc(r.given_name)}" data-to="${esc(r.phone)}"><span class="muted">Recherche par nom…</span></div>`}</td><td><a class="btn btn-ok btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(waSupport(r))}">💬 WhatsApp</a> ${r.account_name ? `<button class="btn btn-primary btn-sm" data-act="sup-reset" data-phone="${esc(r.phone)}" data-name="${esc(r.account_name)}">Mot de passe provisoire</button>` : ""} <button class="btn btn-ghost btn-sm" data-act="sup-close" data-id="${r.id}">Clore</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Aucune demande en attente.</p>`}</div>
+      ${recAdminHtml(rc)}
       <div class="card"><h3>👤 Aider un candidat</h3><p class="small muted">Saisis le <b>numéro</b> ou le <b>nom</b> du candidat (avec ou sans parcours actif) pour lui donner un mot de passe provisoire ou libérer ses appareils.</p>
       <form id="supForm" class="row"><input id="supPhone" placeholder="77 000 00 00 ou nom" style="max-width:260px"><button class="btn btn-dark">Rechercher</button></form><div id="supRes" style="margin-top:12px"></div></div>
       <div id="supOut"></div>`;
@@ -3277,6 +3331,9 @@
       if (act === "ad-peoplefilter") { AD.peopleFilter = el.dataset.f; return drawPeople(); }
       if (act === "ad-pay") return reviewPayment(el.dataset.id, el.dataset.d);
       if (act === "ad-paykind") return setPaymentKind(el.dataset.id, el.dataset.k);
+      if (act === "who") return await whoOpened(el.dataset.e, el.dataset.k);
+      if (act === "who-close") { const o = document.getElementById("whoOut"); if (o) o.innerHTML = ""; return; }
+      if (act === "cu-days") { AD.cuDays = el.dataset.d === "" ? null : Number(el.dataset.d); const o = document.getElementById("whoOut"); if (o) o.innerHTML = ""; return await cuRender(); }
       if (act === "st-more") { document.querySelectorAll(".st-more").forEach((x) => x.classList.remove("st-more")); el.remove(); return; }
       if (act === "ad-receipt") return openReceipt(el.dataset.id);
       if (act === "ad-reload-people") { await loadPeople(); return drawPeople(); }
