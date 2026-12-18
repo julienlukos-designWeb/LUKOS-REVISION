@@ -3272,7 +3272,15 @@
 
   /* ----- Question du jour : la même pour tout le monde, une par jour, sur la page d'accueil ----- */
   const dayNo = (s) => Math.floor(new Date(s + "T12:00:00").getTime() / 86400000);
-  function seeded(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+  /* Tirage pseudo-aléatoire reproductible (même question et même ordre pour tous, le même jour).
+     Le numéro du jour est d'abord brassé et les premiers tirages sont jetés : sans cela, les numéros de jour
+     voisins donnaient toujours le même premier tirage et la bonne réponse finissait toujours en dernière position. */
+  function seeded(seed) {
+    let x = (Math.imul(seed ^ 0x5bd1e995, 2654435761) >>> 0) % 2147483647; if (x <= 0) x += 2147483646;
+    const r = () => (x = x * 16807 % 2147483647) / 2147483647;
+    for (let k = 0; k < 8; k++) r();
+    return r;
+  }
   /* Déjà répondu aujourd'hui : la carte n'est plus affichée (elle revient demain avec une nouvelle question) */
   function qdjSlot() {
     if (!cgqOk() || (LS.get("qdj", {}) || {}).date === today()) return "";
