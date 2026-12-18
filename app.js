@@ -635,7 +635,8 @@
       ${homeExamLists()}
       ${isAdmin() ? "" : `<a class="ex-banner" href="#/envoyer"><span class="ex-ico" aria-hidden="true">📤</span><span><b>Partage tes documents</b><small>Cours, sujets, annales… envoie-les pour enrichir les parcours de tous les candidats.</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
-    setTimeout(() => { showRecovery().then((shown) => { if (!shown) showWelcome(); }, () => showWelcome()); }, 400);
+    // bienvenue d'abord (parcours tout juste activé), puis le code de secours ; rien de tout ça avant une activation
+    setTimeout(() => { if (!showWelcome()) showRecovery().catch(() => {}); }, 400);
     qdjFill();
   }
   /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
@@ -648,8 +649,8 @@
       return r && r.status === "active" && hasAccess(e.code) && r.activated_at && new Date(r.activated_at).getTime() >= recent && !LS.get(welKey(e.code)); });
   }
   function showWelcome() {
-    if (document.getElementById("welOverlay") || document.getElementById("recOverlay") || exRunning()) return;
-    const list = welcomePending(); if (!list.length) return;
+    if (document.getElementById("welOverlay") || document.getElementById("recOverlay") || exRunning()) return false;
+    const list = welcomePending(); if (!list.length) return false;
     const ex = list[0], first = esc((S.profile.first_name || "").split(" ")[0]);
     const libs = LIB_ORDER.map((k) => (LIB_META[k] || {}).short).filter(Boolean).join(", ");
     const box = document.createElement("div");
@@ -672,12 +673,14 @@
     document.body.appendChild(box);
     document.documentElement.classList.add("inst-lock");
     const go = box.querySelector(".wel-go"); if (go) go.focus();
+    return true;
   }
   function closeWelcome(code) {
     if (code) LS.set(welKey(code), Date.now());
     const o = document.getElementById("welOverlay"); if (o) o.remove();
     document.documentElement.classList.remove("inst-lock");
     if (welcomePending().length) setTimeout(showWelcome, 600);   // plusieurs parcours validés d'un coup
+    else setTimeout(() => showRecovery().catch(() => {}), 600);   // puis le code de secours, s'il n'a pas encore été noté
   }
   /* Carte « Reprendre » : la dernière matière révisée dans un parcours activé (position gardée sur le téléphone) */
   function homeResume() {
@@ -2781,6 +2784,8 @@
       <button type="button" class="btn btn-ghost" style="flex:1" data-act="copy-txt" data-v="${esc(recFmt(c))}" data-l="Code de secours">📋 Copier</button></div>`;
   async function showRecovery() {
     if (document.getElementById("recOverlay") || document.getElementById("welOverlay") || exRunning()) return false;
+    // pas à l'inscription : seulement quand le membre a au moins un parcours activé
+    if (!S.profile || isAdmin() || !S.exams.some((e) => hasAccess(e.code))) return false;
     const r = await recLoad(); if (!r || r.ack) return false;
     if (document.getElementById("recOverlay") || document.getElementById("welOverlay")) return true;
     const box = document.createElement("div");
