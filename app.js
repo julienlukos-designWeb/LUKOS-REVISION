@@ -607,7 +607,7 @@
   /* Annonce « essai gratuit » : comptes sans parcours activé, une fois par jour, 3 fois au maximum,
      et plus du tout dès qu'ils ont ouvert un essai. */
   function trialAnnounce() {
-    if (parts().length || document.getElementById("trialNews")) return;   // seulement sur la page des parcours
+    if (parts().length || document.getElementById("trialNews") || document.getElementById("lkaOverlay")) return;   // seulement sur la page des parcours, jamais par-dessus une annonce
     if (!S.profile || isAdmin() || S.offline || S.exams.some((e) => hasAccess(e.code)) || !S.exams.some(trialOk)) return;
     const st = LS.get("trialnews", { n: 0, day: "", tried: false });
     if (st.tried || st.n >= 3 || st.day === today()) return;
@@ -619,7 +619,7 @@
       <p>Avant de payer, découvre gratuitement chaque parcours <b>exactement comme il s'affichera après activation</b> : fiches, quiz, examen blanc et Julien – IA, avec une partie des questions ouverte.</p>
       <p class="small muted">Touche un parcours marqué « 🎁 ESSAI GRATUIT » sur la page des parcours.</p>
       <div class="row" style="justify-content:center;margin-top:12px"><a class="btn btn-primary" href="#/p/${esc(first.code)}" data-tn="go">Essayer maintenant</a><button type="button" class="btn btn-ghost" data-tn="close">Plus tard</button></div></div>`;
-    box.addEventListener("click", (e) => { if (e.target === box || e.target.closest("[data-tn]")) box.remove(); });
+    box.addEventListener("click", (e) => { if (e.target === box || e.target.closest("[data-tn]")) { box.remove(); setTimeout(() => lkaShow(false), 600); } });
     document.body.appendChild(box);
   }
   function renderHome() {
@@ -636,7 +636,8 @@
       ${isAdmin() ? "" : `<a class="ex-banner" href="#/envoyer"><span class="ex-ico" aria-hidden="true">📤</span><span><b>Partage tes documents</b><small>Cours, sujets, annales… envoie-les pour enrichir les parcours de tous les candidats.</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`}
       <div class="tip">${icon("info", 22)}<span>🎁 <b>Essai gratuit</b> : ouvre un parcours non activé pour le découvrir gratuitement, tel qu'il s'affichera après activation. Chaque parcours s'active séparément après validation de ton paiement Wave. <b>Paiement unique, sans abonnement mensuel</b> : l'accès est illimité dans le temps. Une fois activé, il est téléchargé automatiquement pour être utilisable même sans Internet.</span></div>`;
     // bienvenue d'abord (parcours tout juste activé), puis le code de secours ; rien de tout ça avant une activation
-    setTimeout(() => { if (!showWelcome()) showRecovery().catch(() => {}); }, 400);
+    // puis les annonces de l'administrateur, quand aucune autre fenêtre n'est ouverte
+    setTimeout(() => { if (!showWelcome()) showRecovery().then((r) => { if (!r) lkaShow(false); }, () => lkaShow(false)); }, 400);
     qdjFill();
   }
   /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
@@ -680,7 +681,7 @@
     const o = document.getElementById("welOverlay"); if (o) o.remove();
     document.documentElement.classList.remove("inst-lock");
     if (welcomePending().length) setTimeout(showWelcome, 600);   // plusieurs parcours validés d'un coup
-    else setTimeout(() => showRecovery().catch(() => {}), 600);   // puis le code de secours, s'il n'a pas encore été noté
+    else setTimeout(() => showRecovery().then((r) => { if (!r) lkaShow(false); }, () => lkaShow(false)), 600);   // puis le code de secours, s'il n'a pas encore été noté, puis les annonces
   }
   /* Carte « Reprendre » : la dernière matière révisée dans un parcours activé (position gardée sur le téléphone) */
   function homeResume() {
@@ -1619,7 +1620,7 @@
     { k: "traiter", label: "À traiter", ic: "bell", tabs: [["paiements", "Paiements", "payments", "cash"], ["assistance", "Assistance", "support", "key"], ["signalements", "Signalements", "reports", "flag"], ["suggestions", "Suggestions", "suggestions", "idea"], ["documents-recus", "Documents reçus", "contrib", "upload"], ["expires", "Comptes expirés", "expired", "clock"]] },
     { k: "membres", label: "Membres", ic: "users", tabs: [["candidats", "Candidats"]] },
     { k: "stats", label: "Statistiques", ic: "chart", tabs: [["statistiques", "Statistiques d'usage"]] },
-    { k: "contenu", label: "Contenu", ic: "book", tabs: [["contenu", "Questions"], ["documents", "Documents"], ["parcours", "Parcours & prix"]] },
+    { k: "contenu", label: "Contenu", ic: "book", tabs: [["contenu", "Questions"], ["documents", "Documents"], ["parcours", "Parcours & prix"], ["annonces", "Annonces"]] },
     { k: "journal", label: "Journal", ic: "list", tabs: [["journal", "Journal des actions"]] }
   ];
   const BADGE_KEYS = ["payments", "support", "reports", "suggestions", "expired", "contrib"];
@@ -1654,7 +1655,7 @@
       <div id="adminBody"><div class="center-load"><div class="spinner"></div></div></div></div>`;
     paintBadges(); refreshBadges(true);
     const body = document.getElementById("adminBody");
-    const fn = { sauvegarde: adBackup, direct: adToday, statistiques: adStats, tableau: adDash, paiements: adPayments, candidats: adPeople, expires: adExpired, contenu: adContent, documents: adDocs, parcours: adExams, suggestions: adSuggestions, "documents-recus": adContrib, signalements: adReports, assistance: adSupport, journal: adLog }[tab] || adDash;
+    const fn = { sauvegarde: adBackup, direct: adToday, statistiques: adStats, tableau: adDash, paiements: adPayments, candidats: adPeople, expires: adExpired, contenu: adContent, documents: adDocs, parcours: adExams, suggestions: adSuggestions, "documents-recus": adContrib, signalements: adReports, assistance: adSupport, journal: adLog, annonces: adAnnonces }[tab] || adDash;
     await fn(body);
   }
   const examName = (c) => (examByCode(c) || {}).name || c;
@@ -2024,7 +2025,7 @@
   /* « Qui ouvre quoi ? » : nombre de membres par parcours et par partie ; un nombre touché affiche la liste des membres */
   const CU_COLS = [["revision", "Fiches"], ["incontournables", "Incontour­nables"], ["cours", "Cours"], ["annales", "Annales"], ["sujets", "Sujets"], ["documents", "PDF"], ["quiz", "Quiz"], ["examen", "Examens"], ["ia", "Julien IA"]];
   const CU_KIND = { revision: "Fiches de révision", incontournables: "Incontournables", cours: "Cours", annales: "Annales", sujets: "Sujets corrigés", documents: "Documents PDF", quiz: "Quiz", examen: "Examens blancs", ia: "Julien – IA", recherche: "Recherche", essai: "Essai gratuit" };
-  const cuName = (code) => (examByCode(code) ? examByCode(code).name : (LIB_META[code] || {}).short || (COURSES[code] || {}).name || code);
+  const cuName = (code) => (code === "*" ? "Tous les parcours" : examByCode(code) ? examByCode(code).name : (LIB_META[code] || {}).short || (COURSES[code] || {}).name || code);
   async function cuRender() {
     const box = document.getElementById("cuBox"); if (!box) return;
     const days = AD.cuDays === undefined ? 30 : AD.cuDays;
@@ -2064,13 +2065,19 @@
     if (!t) return `<section class="adp st-sec"><h2>📚 Bibliothèque offerte</h2>${emptyBox("Statistiques indisponibles : exécutez le script 15 sur Supabase.")}</section>`;
     const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
     const pc = t.par_cours || {}, list = t.liste || [];
-    const libs = LIB_ORDER.map((k) => COURSES[k]).filter(Boolean);
-    const short = (k) => (LIB_META[k] || {}).short || (COURSES[k] || {}).name || k;
-    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne)</p>
-      <p class="small muted" style="margin:0 0 6px">Touche une carte pour voir les membres qui ont ouvert ce texte.</p>
-      <div class="adkpi st-kpi">${libs.map((c) => { const v = pc[c.code] || {}; const m = LIB_META[c.code] || {}; return `<div class="kp" role="button" tabindex="0" style="cursor:pointer" data-act="who" data-e="${esc(c.code)}" data-k="cours"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(c.code))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
+    // textes offerts + Incontournables et Sujets corrigés (tous parcours confondus)
+    const STAT_EXTRA = {
+      "INCONTOURNABLES": { short: "Incontournables", icon: "bolt", c: "#D9480F", d: "#9C3309", s: "#FFE8DC", e: "*", k: "incontournables" },
+      "SUJETS-CORRIGES": { short: "Sujets corrigés", icon: "file", c: "#7A4B00", d: "#553400", s: "#FFF1D6", e: "*", k: "sujets" }
+    };
+    const order = LIB_ORDER.filter((k) => COURSES[k]).concat(Object.keys(STAT_EXTRA));
+    const meta = (k) => STAT_EXTRA[k] || LIB_META[k] || {};
+    const short = (k) => meta(k).short || (COURSES[k] || {}).name || k;
+    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne ; Incontournables et Sujets corrigés, tous parcours confondus : depuis le 22 décembre 2026)</p>
+      <p class="small muted" style="margin:0 0 6px">Touche une carte pour voir les membres qui l'ont ouverte.</p>
+      <div class="adkpi st-kpi">${order.map((k) => { const v = pc[k] || {}, m = meta(k); return `<div class="kp" role="button" tabindex="0" style="cursor:pointer" data-act="who" data-e="${esc(m.e || k)}" data-k="${esc(m.k || "cours")}"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(k))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
       <h3 style="margin:14px 0 6px">Qui a ouvert quoi (${nf(list.length)})</h3>
-      ${list.length ? `<div class="st-never">${list.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.days)} jour(s) · dernière ouverture le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small><span class="lib-chips">${LIB_ORDER.filter((k) => (m.courses || []).includes(k)).map((k) => `<span class="lib-chip" style="background:${(LIB_META[k] || {}).s};color:${(LIB_META[k] || {}).d}">${esc(short(k))}</span>`).join("")}</span></p></div>`).join("")}</div>
+      ${list.length ? `<div class="st-never">${list.map((m, i) => `<div class="st-nrow ${i >= 20 ? "st-more" : ""}"><p><b>${esc(m.name)}</b><small>${esc(phonePretty(m.phone))}${m.service ? " · " + esc(serviceLabel(m.service)) : ""} · ${nf(m.days)} jour(s) · dernière ouverture le ${esc(new Date(m.last_day + "T12:00:00").toLocaleDateString("fr-FR"))}</small><span class="lib-chips">${order.filter((k) => (m.courses || []).includes(k)).map((k) => `<span class="lib-chip" style="background:${meta(k).s};color:${meta(k).d}">${esc(short(k))}</span>`).join("")}</span></p></div>`).join("")}</div>
         ${list.length > 20 ? `<button class="btn btn-ghost" type="button" data-act="st-more">Voir les ${list.length - 20} autres</button>` : ""}` : emptyBox("Aucun membre n'a encore ouvert la bibliothèque.")}
     </section>`;
   }
@@ -2808,7 +2815,7 @@
     sb.rpc("lk_recovery_ack").then(() => {}, () => {});
     const o = document.getElementById("recOverlay"); if (o) o.remove();
     document.documentElement.classList.remove("inst-lock");
-    setTimeout(showWelcome, 500);
+    setTimeout(() => { if (!showWelcome()) lkaShow(false); }, 500);
   }
   async function doForgot(ev) {
     ev.preventDefault();
@@ -3320,12 +3327,248 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* ANNONCES : message de l'administrateur affiché sur tous les comptes */
+  /* 4 types : information, Oui / Non, choix multiple, réponse libre.    */
+  /* L'annonce reste à l'écran tant que le candidat n'a pas répondu ;    */
+  /* toutes les vérifications sont refaites par le serveur (RPC).        */
+  /* ------------------------------------------------------------------ */
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".lka-box{text-align:center;max-width:440px}.lka-badge{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto 12px}.lka-kick{margin:0 0 6px;font-size:.72rem;font-weight:800;letter-spacing:.14em}.lka-k-info .lka-badge{background:#fff7e6;color:#7a4b00}.lka-k-info .lka-kick{color:#7a4b00}.lka-k-yes_no .lka-badge{background:#e8efff;color:#1f4fa8}.lka-k-yes_no .lka-kick{color:#1f4fa8}.lka-k-choice .lka-badge{background:#ecfdf3;color:#13804a}.lka-k-choice .lka-kick{color:#13804a}.lka-k-text .lka-badge{background:#fff4f8;color:#8a3a57}.lka-k-text .lka-kick{color:#8a3a57}.lka-box h2{margin:0 0 8px;font-size:1.35rem;line-height:1.25}.lka-body{margin:0 0 6px;color:#3d4b61;line-height:1.55;white-space:pre-line}.lka-meta{margin:0;font-size:.78rem;color:#5b6b82}.lka-btns{display:grid;gap:10px;margin-top:16px}.lka-yn{min-height:52px;border:2px solid #1f4fa8;border-radius:14px;background:#fff;color:#1f4fa8;font:inherit;font-size:1rem;font-weight:700;cursor:pointer}.lka-yn:hover{background:#f0f5ff}.lka-yn:disabled,.lka-opt:disabled{opacity:.6;cursor:default}.lka-opt{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 16px;border:2px solid #e3e8f0;border-radius:14px;background:#fff;font:inherit;font-weight:600;color:#0b1f3a;text-align:left;cursor:pointer}.lka-opt i{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid #9aa8bd;box-sizing:border-box}.lka-opt[aria-checked=\"true\"]{border-color:#1f4fa8;background:#f0f5ff;font-weight:700}.lka-opt[aria-checked=\"true\"] i{border:6px solid #1f4fa8}.lka-txt{text-align:left;margin-top:16px}.lka-txt label{font-weight:700;font-size:.85rem}.lka-txt textarea{width:100%;box-sizing:border-box;min-height:110px;margin-top:6px;padding:12px 14px;border:2px solid #c9d4e5;border-radius:14px;font:inherit;line-height:1.5;resize:vertical}.lka-txt textarea:focus{border-color:#1f4fa8;outline:none}.lka-cnt{display:block;text-align:right;font-size:.78rem;color:#5b6b82;margin-top:4px}.lka-send{min-height:54px;margin-top:14px}.lka-foot{margin:12px 0 0;font-size:.78rem;color:#5b6b82}.lka-res{display:grid;gap:8px;margin:10px 0}.lka-res p{display:flex;justify-content:space-between;gap:10px;margin:0 0 3px;font-size:.9rem}.lka-bar{height:10px;border-radius:6px;background:#e9edf3;overflow:hidden}.lka-bar i{display:block;height:100%;background:#1f4fa8;border-radius:6px}.lka-ans{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#f5f8ff;border:1px solid #e3e8f0}";
+    document.head.appendChild(st);
+  })();
+  const LKA = { uid: null, list: null, at: 0, busy: false, cur: null, pick: null, preview: false };
+  const LKA_TXT_MAX = 500;
+  const LKA_K = {
+    info:   { kick: "ANNONCE", ic: "bell" },
+    yes_no: { kick: "TON AVIS COMPTE", ic: "check" },
+    choice: { kick: "QUESTION RAPIDE", ic: "list" },
+    text:   { kick: "À TOI LA PAROLE", ic: "chat" }
+  };
+  const LKA_LABEL = { info: "Information", yes_no: "Oui / Non", choice: "Choix multiple", text: "Réponse libre" };
+  const LKA_FIXED = { info: ["J'ai compris"], yes_no: ["Oui", "Non"], text: [] };
+  const lkaOk = () => !!(configured && S.session && S.profile && !isAdmin() && !S.offline && !S.profile.is_blocked && !S.deviceBlocked && !S.profile.must_change_password);
+  // pas pendant un examen ou un quiz en cours, ni par-dessus une autre fenêtre
+  const lkaBusyScreen = () => exRunning() || (S.quiz && !S.quiz.finished && parts()[2] === "quiz") || !!document.querySelector("#welOverlay,#recOverlay,#lkaOverlay,#trialNews,#reportBox,.inst-overlay:not([hidden])");
+  const lkaDrop = (id) => { if (LKA.list) LKA.list = LKA.list.filter((x) => x.id !== id); };
+
+  async function lkaLoad(force) {
+    if (!lkaOk()) return [];
+    if (LKA.uid !== S.session.user.id) { LKA.uid = S.session.user.id; LKA.list = null; }
+    if (!force && LKA.list && Date.now() - LKA.at < 120000) return LKA.list;
+    try {
+      const { data, error } = await sb.rpc("lk_my_announcements");
+      if (!error) { LKA.list = data || []; LKA.at = Date.now(); }
+    } catch (e) { /* réseau : nouvel essai plus tard */ }
+    return LKA.list || [];
+  }
+  async function lkaShow(force) {
+    if (LKA.busy || !lkaOk() || lkaBusyScreen()) return false;
+    LKA.busy = true;
+    try {
+      const list = await lkaLoad(force);
+      if (!list.length || !lkaOk() || lkaBusyScreen()) return false;
+      lkaRender(list[0], false);
+      return true;
+    } finally { LKA.busy = false; }
+  }
+  function lkaRender(a, preview) {
+    lkaClose(true);
+    const k = LKA_K[a.kind] || LKA_K.info, opts = Array.isArray(a.options) ? a.options : [];
+    LKA.cur = a; LKA.pick = null; LKA.preview = !!preview;
+    let ans;
+    if (a.kind === "choice") ans = `<div class="lka-btns" role="radiogroup" aria-labelledby="lkaT">${opts.map((o, i) => `<button type="button" class="lka-opt" role="radio" aria-checked="false" data-act="lka-pick" data-i="${i}"><i aria-hidden="true"></i><span>${esc(o)}</span></button>`).join("")}</div>
+        <button type="button" class="btn btn-primary btn-block lka-send" data-act="lka-send" disabled>Valider ma réponse</button>`;
+    else if (a.kind === "text") ans = `<div class="lka-txt"><label for="lkaTxt">Ta réponse</label><textarea id="lkaTxt" maxlength="${LKA_TXT_MAX}" rows="4" placeholder="Écris ta réponse ici…"></textarea><span class="lka-cnt" id="lkaCnt">0 / ${LKA_TXT_MAX}</span></div>
+        <button type="button" class="btn btn-primary btn-block lka-send" data-act="lka-send" disabled>Envoyer ma réponse</button>`;
+    else if (a.kind === "yes_no") ans = `<div class="lka-btns">${opts.map((o, i) => `<button type="button" class="lka-yn" data-act="lka-ans" data-i="${i}">${esc(o)}</button>`).join("")}</div>`;
+    else ans = `<button type="button" class="btn btn-primary btn-block lka-send" data-act="lka-ans" data-i="0">${esc(opts[0] || "J'ai compris")}</button>`;
+    const foot = preview ? "Aperçu : rien n'est envoyé." : a.kind === "info" ? "" : "Réponds pour continuer · une seule réponse possible";
+    const day = new Date(a.created_at || Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    const box = document.createElement("div");
+    box.id = "lkaOverlay"; box.className = "wel-overlay";
+    box.innerHTML = `<div class="wel-box lka-box lka-k-${esc(a.kind)}" role="dialog" aria-modal="true" aria-labelledby="lkaT">
+      <div class="lka-badge" aria-hidden="true">${icon(k.ic, 30)}</div>
+      <p class="lka-kick">${k.kick}</p>
+      <h2 id="lkaT">${esc(a.title)}</h2>
+      ${a.body ? `<p class="lka-body">${esc(a.body)}</p>` : ""}
+      <p class="lka-meta">${esc(day)} · Équipe LUKOS</p>
+      ${ans}
+      ${foot ? `<p class="lka-foot">${foot}</p>` : ""}
+      <p class="msg err" id="lkaMsg" hidden></p>
+      ${preview ? `<button type="button" class="wel-later" data-act="lka-close">Fermer l'aperçu</button>` : ""}</div>`;
+    document.body.appendChild(box);
+    document.documentElement.classList.add("inst-lock");
+    const t = box.querySelector("#lkaTxt");
+    if (t) t.addEventListener("input", () => {
+      box.querySelector("#lkaCnt").textContent = t.value.length + " / " + LKA_TXT_MAX;
+      box.querySelector('[data-act="lka-send"]').disabled = t.value.trim().length < 2;
+    });
+    const f = box.querySelector("textarea, button:not([disabled])"); if (f) f.focus();
+  }
+  function lkaClose(silent) {
+    const o = document.getElementById("lkaOverlay"); if (o) o.remove();
+    if (!document.querySelector("#welOverlay,#recOverlay,.inst-overlay:not([hidden])")) document.documentElement.classList.remove("inst-lock");
+    if (!silent) { LKA.cur = null; LKA.preview = false; }
+  }
+  function lkaSendState(box) {
+    const a = LKA.cur, s = box && box.querySelector('[data-act="lka-send"]'); if (!a || !s) return;
+    const t = box.querySelector("#lkaTxt");
+    s.disabled = a.kind === "choice" ? LKA.pick == null : a.kind === "text" ? !t || t.value.trim().length < 2 : false;
+  }
+  async function lkaSend(val) {
+    const a = LKA.cur, box = document.getElementById("lkaOverlay"); if (!a || !box) return;
+    if (val == null || val === "" || (a.kind === "text" && val.length < 2)) return;
+    if (LKA.preview) { lkaClose(); toast("Aperçu : la réponse « " + trunc(String(val), 60) + " » n'a pas été envoyée."); return; }
+    const msg = box.querySelector("#lkaMsg"), ctrls = box.querySelectorAll("button, textarea");
+    ctrls.forEach((b) => (b.disabled = true)); msg.hidden = true;
+    try {
+      const { error } = await sb.rpc("lk_answer_announcement", { p_id: a.id, p_choice: val });
+      if (error) throw error;
+    } catch (e) {
+      // annonce arrêtée ou terminée entre-temps : on la retire simplement
+      if (/introuvable|terminée/i.test(String((e && e.message) || ""))) { lkaDrop(a.id); lkaClose(); setTimeout(() => lkaShow(false), 600); return; }
+      msg.textContent = errText(e); msg.hidden = false;
+      ctrls.forEach((b) => (b.disabled = false)); lkaSendState(box);
+      return;
+    }
+    lkaDrop(a.id); lkaClose();
+    if (a.kind !== "info") toast("Merci pour ta réponse !", "ok");
+    setTimeout(() => lkaShow(false), 700);       // annonce suivante, s'il y en a une
+  }
+  const lkaRun = (p) => { Promise.resolve(p).catch((e) => toast(errText(e), "err")); return true; };
+  function lkaClick(act, el) {
+    if (!/^lka-/.test(act)) return false;
+    if (act === "lka-pick") {
+      document.querySelectorAll("#lkaOverlay .lka-opt").forEach((b) => b.setAttribute("aria-checked", String(b === el)));
+      LKA.pick = Number(el.dataset.i); lkaSendState(document.getElementById("lkaOverlay")); return true;
+    }
+    if (act === "lka-ans") return lkaRun(lkaSend(((LKA.cur && LKA.cur.options) || [])[Number(el.dataset.i)]));
+    if (act === "lka-send") {
+      const a = LKA.cur; if (!a) return true;
+      if (a.kind === "text") { const t = document.getElementById("lkaTxt"); return lkaRun(lkaSend(t ? t.value.trim() : "")); }
+      return lkaRun(lkaSend((a.options || [])[LKA.pick]));
+    }
+    if (act === "lka-close") { lkaClose(); return true; }
+    if (act === "lka-ad-preview") { lkaPreview(); return true; }
+    if (act === "lka-ad-stop" || act === "lka-ad-start") return lkaRun(lkaSetActive(el.dataset.id, act === "lka-ad-start"));
+    if (act === "lka-ad-del") return lkaRun(lkaDelete(el.dataset.id));
+    if (act === "lka-ad-resp") return lkaRun(lkaResponses(el));
+    return false;
+  }
+  // nouvelles annonces publiées pendant que l'application est ouverte : vérifiées toutes les 5 min
+  setInterval(() => { if (document.visibilityState === "visible") lkaShow(true); }, 5 * 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => lkaShow(false), 1500); });
+
+  /* ----- Annonces : espace administration ----- */
+  async function adAnnonces(body) {
+    const { data, error } = await sb.rpc("lk_admin_announcements");
+    if (error) { body.innerHTML = `<div class="card"><p class="msg err">${/lk_admin_announcements|function/i.test(error.message || "") ? "Les annonces ne sont pas encore installées dans Supabase." : esc(errText(error))}</p></div>`; return; }
+    const list = data || [];
+    const kindOpts = Object.entries(LKA_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+    const examOpts = `<option value="">Tous les candidats</option>` + S.exams.map((e) => `<option value="${esc(e.code)}">Inscrits ${esc(e.name)} seulement</option>`).join("");
+    body.innerHTML = `<form class="card" id="lkaForm" novalidate>
+        <h3 style="margin-top:0">Nouvelle annonce</h3>
+        <label for="lkaKind">Type d'annonce</label><select id="lkaKind">${kindOpts}</select>
+        <p class="hint" id="lkaKindHint"></p>
+        <label for="lkaTitle">Titre</label><input id="lkaTitle" maxlength="120" required placeholder="Ex. : Top 3 de la semaine">
+        <label for="lkaBody">Message (facultatif)</label><textarea id="lkaBody" maxlength="2000" rows="4" placeholder="Ex. : Veux-tu qu'on affiche chaque fin de semaine le top 3 des candidats les plus assidus ?"></textarea>
+        <div id="lkaOptsWrap" hidden><label for="lkaOpts">Réponses proposées (une par ligne, de 2 à 6)</label><textarea id="lkaOpts" rows="4" placeholder="Samedi matin&#10;Samedi soir&#10;Dimanche"></textarea></div>
+        <label for="lkaExam">Destinataires</label><select id="lkaExam">${examOpts}</select>
+        <label for="lkaEnd">Date de fin (facultatif)</label><input id="lkaEnd" type="datetime-local">
+        <div class="row" style="margin-top:14px"><button type="button" class="btn btn-ghost" data-act="lka-ad-preview">Aperçu</button><button class="btn btn-primary">Publier l'annonce</button></div>
+        <div class="msg" id="lkaFormMsg"></div></form>
+      <div class="label-up" style="margin-top:18px">ANNONCES (${list.length})</div>
+      ${list.length ? list.map(lkaAdCard).join("") : `<div class="card center"><p class="muted" style="margin:0">Aucune annonce pour l'instant.</p></div>`}`;
+    const sel = document.getElementById("lkaKind");
+    const hints = { info: "Un seul bouton « J'ai compris ». Idéal pour annoncer une mise à jour.", yes_no: "Deux boutons : « Oui » et « Non ».", choice: "Le candidat choisit une réponse parmi celles que tu écris.", text: "Le candidat écrit sa réponse (" + LKA_TXT_MAX + " caractères maximum)." };
+    const upd = () => { document.getElementById("lkaOptsWrap").hidden = sel.value !== "choice"; document.getElementById("lkaKindHint").textContent = hints[sel.value] || ""; };
+    sel.addEventListener("change", upd); upd();
+  }
+  function lkaAdCard(a) {
+    const now = Date.now(), ended = a.ends_at && new Date(a.ends_at).getTime() <= now, later = new Date(a.starts_at).getTime() > now;
+    const st = !a.is_active ? ["bad", "ARRÊTÉE"] : ended ? ["", "TERMINÉE"] : later ? ["warn", "PROGRAMMÉE"] : ["ok", "EN COURS"];
+    const id = Number(a.id), n = Number(a.responses || 0), aud = Number(a.audience || 0), pc = (x, t) => (t ? Math.round(x * 100 / t) : 0);
+    const res = a.kind === "text" ? "" : `<div class="lka-res">${(a.results || []).map((r) => `<div><p><span>${esc(r.choice)}</span><b>${Number(r.n)} · ${pc(Number(r.n), n)} %</b></p><div class="lka-bar"><i style="width:${pc(Number(r.n), n)}%"></i></div></div>`).join("")}</div>`;
+    return `<div class="card" style="margin-bottom:12px">
+      <div><b>${esc(a.title)}</b> <span class="badge ${st[0]}">${st[1]}</span>
+        <div class="small muted">${esc(LKA_LABEL[a.kind] || a.kind)} · ${a.exam_code ? "Inscrits " + esc(examName(a.exam_code)) : "Tous les candidats"} · créée le ${esc(fmtDate(a.created_at))}${a.ends_at ? " · fin le " + esc(fmtDate(a.ends_at)) : ""}</div></div>
+      ${a.body ? `<p class="small" style="white-space:pre-line">${esc(a.body)}</p>` : ""}
+      <p style="margin:10px 0 0"><b>${n}</b> réponse(s) sur <b>${aud}</b> candidat(s) concerné(s) · ${pc(n, aud)} %</p>
+      ${res}
+      <div id="lkaDet${id}" hidden></div>
+      <div class="row" style="margin-top:10px">
+        ${n ? `<button class="btn btn-sm btn-ghost" data-act="lka-ad-resp" data-id="${id}" data-kind="${esc(a.kind)}">${a.kind === "text" ? "Lire les réponses" : "Voir qui a répondu"}</button>` : ""}
+        ${a.is_active ? `<button class="btn btn-sm btn-ghost" data-act="lka-ad-stop" data-id="${id}">Arrêter</button>` : `<button class="btn btn-sm btn-ghost" data-act="lka-ad-start" data-id="${id}">Relancer</button>`}
+        <button class="btn btn-sm btn-bad" data-act="lka-ad-del" data-id="${id}">Supprimer</button></div></div>`;
+  }
+  function lkaFormVals() {
+    const v = (id) => document.getElementById(id).value;
+    const kind = v("lkaKind"), title = v("lkaTitle").trim(), body = v("lkaBody").trim();
+    const opts = kind === "choice" ? v("lkaOpts").split("\n").map((s) => s.trim()).filter(Boolean) : null;
+    const end = v("lkaEnd") ? new Date(v("lkaEnd")) : null;
+    if (!title) return { err: "Écris un titre." };
+    if (kind === "choice" && (opts.length < 2 || opts.length > 6)) return { err: "Écris entre 2 et 6 réponses, une par ligne." };
+    if (kind === "choice" && opts.some((o) => o.length > 80)) return { err: "Chaque réponse doit faire 80 caractères au maximum." };
+    if (kind === "choice" && new Set(opts.map((o) => o.toLowerCase())).size !== opts.length) return { err: "Deux réponses proposées sont identiques." };
+    if (end && !(end.getTime() > Date.now())) return { err: "La date de fin doit être dans le futur." };
+    return { kind, title, body, opts, exam: v("lkaExam") || null, end };
+  }
+  function lkaPreview() {
+    const f = lkaFormVals(), m = document.getElementById("lkaFormMsg");
+    if (f.err) { m.className = "msg err"; m.textContent = f.err; return; }
+    m.className = "msg"; m.textContent = "";
+    lkaRender({ id: 0, title: f.title, body: f.body, kind: f.kind, options: f.opts || LKA_FIXED[f.kind], created_at: new Date().toISOString() }, true);
+  }
+  async function lkaCreate(ev) {
+    ev.preventDefault();
+    const f = lkaFormVals(), m = document.getElementById("lkaFormMsg");
+    if (f.err) { m.className = "msg err"; m.textContent = f.err; return; }
+    const who = f.exam ? "aux inscrits " + examName(f.exam) : "à tous les candidats";
+    if (!confirm("Publier cette annonce ?\nElle s'affichera " + who + " jusqu'à ce qu'ils répondent.")) return;
+    const btn = ev.target.querySelector("button.btn-primary"); if (btn) btn.disabled = true;
+    m.className = "msg"; m.textContent = "Publication…";
+    const { error } = await sb.rpc("lk_admin_save_announcement", { p_id: null, p_title: f.title, p_body: f.body || null, p_kind: f.kind, p_options: f.opts, p_exam: f.exam, p_starts: null, p_ends: f.end ? f.end.toISOString() : null, p_active: true });
+    if (btn) btn.disabled = false;
+    if (error) { m.className = "msg err"; m.textContent = errText(error); return; }
+    toast("Annonce publiée ✓", "ok");
+    const body = document.getElementById("adminBody"); if (body) await adAnnonces(body);
+  }
+  async function lkaResponses(el) {
+    const box = document.getElementById("lkaDet" + Number(el.dataset.id)); if (!box) return;
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false; box.innerHTML = `<p class="small muted">Chargement…</p>`;
+    const { data, error } = await sb.rpc("lk_admin_announcement_responses", { p_id: Number(el.dataset.id) });
+    if (error) { box.innerHTML = `<p class="msg err">${esc(errText(error))}</p>`; return; }
+    const L = data || [];
+    if (!L.length) { box.innerHTML = `<p class="small muted">Aucune réponse.</p>`; return; }
+    box.innerHTML = el.dataset.kind === "text"
+      ? L.map((r) => `<div class="lka-ans"><div class="small muted"><b>${esc(r.name)}</b>${r.service ? " · " + esc(serviceLabel(r.service)) : ""} · ${esc(phonePretty(r.phone))} · ${esc(fmtDate(r.at))}</div><p style="margin:6px 0 0;white-space:pre-line">${esc(r.choice)}</p></div>`).join("")
+      : `<div class="table-wrap"><table class="t"><tr><th>Candidat</th><th>Corps</th><th>Téléphone</th><th>Réponse</th><th>Date</th></tr>${L.map((r) => `<tr><td>${esc(r.name)}</td><td>${esc(serviceLabel(r.service) || "—")}</td><td>${esc(phonePretty(r.phone))}</td><td><b>${esc(r.choice)}</b></td><td class="small">${esc(fmtDate(r.at))}</td></tr>`).join("")}</table></div>`;
+  }
+  async function lkaSetActive(id, on) {
+    if (!on && !confirm("Arrêter cette annonce ?\nElle ne s'affichera plus. Les réponses déjà reçues sont conservées.")) return;
+    const { error } = await sb.rpc("lk_admin_set_announcement_active", { p_id: Number(id), p_active: on });
+    if (error) return toast(errText(error), "err");
+    toast(on ? "Annonce relancée." : "Annonce arrêtée.", "ok");
+    const body = document.getElementById("adminBody"); if (body) await adAnnonces(body);
+  }
+  async function lkaDelete(id) {
+    if (!confirm("Supprimer définitivement cette annonce et toutes ses réponses ?")) return;
+    const { error } = await sb.rpc("lk_admin_delete_announcement", { p_id: Number(id) });
+    if (error) return toast(errText(error), "err");
+    toast("Annonce supprimée.", "ok");
+    const body = document.getElementById("adminBody"); if (body) await adAnnonces(body);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Événements (délégation, aucun gestionnaire inline)                 */
   /* ------------------------------------------------------------------ */
   document.addEventListener("click", async (ev) => {
     const el = ev.target.closest("[data-act]"); if (!el || el.tagName === "SELECT") return;
     const act = el.dataset.act;
     try {
+      if (lkaClick(act, el)) return;
       if (annClick(act, el)) return;
       if (toolsClick(act, el)) return;
       if (act === "reload") return location.reload();
@@ -3387,7 +3630,7 @@
   document.addEventListener("change", (ev) => { const el = ev.target; if (el.matches && el.matches('select[data-act="ad-enr"]')) setEnrollment(el); });
   document.addEventListener("submit", (ev) => {
     const id = ev.target.id;
-    const map = { loginForm: doLogin, signupForm: doSignup, recForm: doRecover, contribForm: submitContrib, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal };
+    const map = { loginForm: doLogin, signupForm: doSignup, recForm: doRecover, contribForm: submitContrib, quizForm: startQuiz, cgqForm: startCgq, examForm: startExam, serviceForm: saveService, payForm: submitPayment, passForm: changePass, qForm: saveQuestion, forgotForm: doForgot, mustForm: doMustChange, goalForm: saveGoal, lkaForm: lkaCreate };
     if (map[id]) return map[id](ev);
     if (ev.target.dataset.examForm) { ev.preventDefault(); saveExam(ev.target); }
   });
