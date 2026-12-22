@@ -628,6 +628,7 @@
     const name = esc(S.profile.first_name);
     const resume = homeResume();
     app.innerHTML = `<section class="home-hero"><div class="home-hello">Bonjour ${name}</div><p>${resume ? "Reprends là où tu t'es arrêté, ou choisis un parcours." : "Choisis ton parcours de révision."}</p></section>
+      <div id="t3Slot"></div>
       ${resume}
       ${qdjSlot()}
       ${actBanner(true)}
@@ -639,6 +640,7 @@
     // puis les annonces de l'administrateur, quand aucune autre fenêtre n'est ouverte
     setTimeout(() => { if (!showWelcome()) showRecovery().then((r) => { if (!r) lkaShow(false); }, () => lkaShow(false)); }, 400);
     qdjFill();
+    t3Fill();
   }
   /* Message de bienvenue après validation d'un paiement : affiché une seule fois par parcours,
      tout de suite si l'application est ouverte (vérification automatique toutes les 30 s), sinon à la prochaine ouverture. */
@@ -2068,12 +2070,13 @@
     // textes offerts + Incontournables et Sujets corrigés (tous parcours confondus)
     const STAT_EXTRA = {
       "INCONTOURNABLES": { short: "Incontournables", icon: "bolt", c: "#D9480F", d: "#9C3309", s: "#FFE8DC", e: "*", k: "incontournables" },
-      "SUJETS-CORRIGES": { short: "Sujets corrigés", icon: "file", c: "#7A4B00", d: "#553400", s: "#FFF1D6", e: "*", k: "sujets" }
+      "SUJETS-CORRIGES": { short: "Sujets corrigés", icon: "file", c: "#7A4B00", d: "#553400", s: "#FFF1D6", e: "*", k: "sujets" },
+      "ANNALES":         { short: "Annales", icon: "list", c: "#9A6200", d: "#6B4400", s: "#FDF0D5", e: "*", k: "annales" }
     };
     const order = LIB_ORDER.filter((k) => COURSES[k]).concat(Object.keys(STAT_EXTRA));
     const meta = (k) => STAT_EXTRA[k] || LIB_META[k] || {};
     const short = (k) => meta(k).short || (COURSES[k] || {}).name || k;
-    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne ; Incontournables et Sujets corrigés, tous parcours confondus : depuis le 22 décembre 2026)</p>
+    return `<section class="adp st-sec" id="st-lib"><h2>📚 Bibliothèque offerte</h2><p class="muted small">Membres qui ont ouvert les textes offerts avec les parcours · suivi depuis le 22 novembre 2026 (Code de justice militaire et Culture générale : depuis leur mise en ligne ; Annales, tous parcours confondus : depuis leur mise en ligne ; Incontournables et Sujets corrigés, tous parcours confondus : depuis le 22 décembre 2026)</p>
       <p class="small muted" style="margin:0 0 6px">Touche une carte pour voir les membres qui l'ont ouverte.</p>
       <div class="adkpi st-kpi">${order.map((k) => { const v = pc[k] || {}, m = meta(k); return `<div class="kp" role="button" tabindex="0" style="cursor:pointer" data-act="who" data-e="${esc(m.e || k)}" data-k="${esc(m.k || "cours")}"><span class="kp-ic" style="background:${m.c};box-shadow:0 4px 0 ${m.d}">${icon(m.icon || "book", 22)}</span><small>${esc(short(k))}</small><b>${nf(v.users)} membre(s)</b><em>${nf(v.n)} ouverture(s)</em></div>`; }).join("")}</div>
       <h3 style="margin:14px 0 6px">Qui a ouvert quoi (${nf(list.length)})</h3>
@@ -3438,6 +3441,7 @@
   }
   const lkaRun = (p) => { Promise.resolve(p).catch((e) => toast(errText(e), "err")); return true; };
   function lkaClick(act, el) {
+    if (act === "t3-ok") { t3Hide(); return true; }
     if (!/^lka-/.test(act)) return false;
     if (act === "lka-pick") {
       document.querySelectorAll("#lkaOverlay .lka-opt").forEach((b) => b.setAttribute("aria-checked", String(b === el)));
@@ -3462,12 +3466,12 @@
 
   /* ----- Annonces : espace administration ----- */
   async function adAnnonces(body) {
-    const { data, error } = await sb.rpc("lk_admin_announcements");
+    const [{ data, error }, t3] = await Promise.all([sb.rpc("lk_admin_announcements"), sb.rpc("lk_admin_top3").then((r) => (r.error ? null : r.data), () => null)]);
     if (error) { body.innerHTML = `<div class="card"><p class="msg err">${/lk_admin_announcements|function/i.test(error.message || "") ? "Les annonces ne sont pas encore installées dans Supabase." : esc(errText(error))}</p></div>`; return; }
     const list = data || [];
     const kindOpts = Object.entries(LKA_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
     const examOpts = `<option value="">Tous les candidats</option>` + S.exams.map((e) => `<option value="${esc(e.code)}">Inscrits ${esc(e.name)} seulement</option>`).join("");
-    body.innerHTML = `<form class="card" id="lkaForm" novalidate>
+    body.innerHTML = `${t3 ? t3AdminHtml(t3, list) : ""}<form class="card" id="lkaForm" novalidate>
         <h3 style="margin-top:0">Nouvelle annonce</h3>
         <label for="lkaKind">Type d'annonce</label><select id="lkaKind">${kindOpts}</select>
         <p class="hint" id="lkaKindHint"></p>
@@ -3484,6 +3488,7 @@
     const hints = { info: "Un seul bouton « J'ai compris ». Idéal pour annoncer une mise à jour.", yes_no: "Deux boutons : « Oui » et « Non ».", choice: "Le candidat choisit une réponse parmi celles que tu écris.", text: "Le candidat écrit sa réponse (" + LKA_TXT_MAX + " caractères maximum)." };
     const upd = () => { document.getElementById("lkaOptsWrap").hidden = sel.value !== "choice"; document.getElementById("lkaKindHint").textContent = hints[sel.value] || ""; };
     sel.addEventListener("change", upd); upd();
+    t3AdminBind();
   }
   function lkaAdCard(a) {
     const now = Date.now(), ended = a.ends_at && new Date(a.ends_at).getTime() <= now, later = new Date(a.starts_at).getTime() > now;
@@ -3559,6 +3564,75 @@
     if (error) return toast(errText(error), "err");
     toast("Annonce supprimée.", "ok");
     const body = document.getElementById("adminBody"); if (body) await adAnnonces(body);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* TOP 3 DE LA SEMAINE : carte sur la page « Parcours », activée par   */
+  /* l'admin ; nom et corps uniquement (jamais le téléphone). Le bouton  */
+  /* « OK » (ou ✕) la masque sur ce téléphone jusqu'au lundi suivant.    */
+  /* ------------------------------------------------------------------ */
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".t3-card{background:#0b1f3a;color:#fff;border-radius:20px;padding:18px;margin:0 0 16px}.t3-head{display:flex;align-items:center;gap:12px}.t3-head>div{flex:1;min-width:0}.t3-ic{width:44px;height:44px;border-radius:12px;background:#f5c26b;color:#0b1f3a;display:grid;place-items:center;flex:none}.t3-kick{margin:0;font-size:.7rem;font-weight:800;letter-spacing:.14em;color:#f5c26b}.t3-card h2{margin:2px 0 0;font-size:1.05rem;line-height:1.3;color:#fff}.t3-x{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#c9d4e5;font-size:1.1rem;cursor:pointer}.t3-x:hover{background:rgba(255,255,255,.08)}.t3-list{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}.t3-list li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid transparent}.t3-list li.t3-r1{background:rgba(245,194,107,.16);border-color:rgba(245,194,107,.55)}.t3-n{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#0b1f3a;flex:none;background:#c9d4e5}.t3-r1 .t3-n{background:#f5c26b}.t3-r3 .t3-n{background:#d9a273}.t3-who{flex:1;min-width:0}.t3-who b{display:block;color:#fff;overflow-wrap:anywhere}.t3-who small{display:block;color:#c9d4e5}.t3-st{text-align:right;white-space:nowrap;font-size:.8rem}.t3-st b{display:block;color:#fff}.t3-r1 .t3-st b{color:#f5c26b}.t3-st small{display:block;color:#c9d4e5}.t3-foot{margin:0 0 12px;font-size:.78rem;line-height:1.5;color:#c9d4e5}.t3-ok{display:block;width:100%;background:#f5c26b;color:#0b1f3a;border:0;font-weight:800;min-height:48px}.t3-sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:14px;border:2px solid #e3e8f0;cursor:pointer;margin:12px 0}.t3-sw.on{border-color:#13804a;background:#ecfdf3}.t3-sw small{display:block}.t3-sw input{width:24px;height:24px;flex:none;accent-color:#13804a}";
+    document.head.appendChild(st);
+  })();
+  const T3 = { at: 0, data: null, uid: null };
+  const T3_IC = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>';
+  const t3Min = (m) => { m = Number(m) || 0; const h = Math.floor(m / 60), r = m % 60; return h ? h + " h " + String(r).padStart(2, "0") : r + " min"; };
+  function t3Week(s, e) {
+    const a = new Date(s + "T12:00:00"), b = new Date(e + "T12:00:00");
+    const m = (d) => d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "");
+    return "Du lundi " + a.getDate() + (a.getMonth() !== b.getMonth() ? " " + m(a) : "") + " au dimanche " + b.getDate() + " " + m(b) + ".";
+  }
+  function t3Html(d) {
+    return `<section class="t3-card" aria-labelledby="t3T">
+      <div class="t3-head"><span class="t3-ic">${T3_IC}</span><div><p class="t3-kick">TOP 3 DE LA SEMAINE</p><h2 id="t3T">${esc(t3Week(d.start, d.end))}</h2></div>
+        <button type="button" class="t3-x" data-act="t3-ok" aria-label="Masquer le top 3 jusqu'à lundi">✕</button></div>
+      <ol class="t3-list">${d.rows.map((r) => `<li class="t3-r${Number(r.rank)}"><span class="t3-n">${Number(r.rank)}</span><span class="t3-who"><b>${esc(r.name)}</b><small>${esc(serviceLabel(r.service) || "")}</small></span><span class="t3-st"><b>${Number(r.days)} jour${Number(r.days) > 1 ? "s" : ""}</b><small>${esc(t3Min(r.minutes))}</small></span></li>`).join("")}</ol>
+      <p class="t3-foot">Classement : jours de révision dans la semaine, puis temps passé. Reviens chaque jour pour y figurer la semaine prochaine !</p>
+      <button type="button" class="btn btn-block t3-ok" data-act="t3-ok">OK</button></section>`;
+  }
+  async function t3Fill() {
+    if (!document.getElementById("t3Slot") || S.offline || !S.session) return;
+    if (T3.uid !== S.session.user.id) { T3.uid = S.session.user.id; T3.data = null; }
+    if (!T3.data || Date.now() - T3.at > 10 * 60000) {
+      try { const { data, error } = await sb.rpc("lk_top3_home"); if (error) return; T3.data = data; T3.at = Date.now(); }
+      catch (e) { return; }
+    }
+    const slot = document.getElementById("t3Slot"), d = T3.data; if (!slot) return;
+    slot.innerHTML = d && d.enabled && (d.rows || []).length && LS.get("top3hide", "") !== d.start ? t3Html(d) : "";
+  }
+  function t3Hide() {
+    if (T3.data && T3.data.start) LS.set("top3hide", T3.data.start);   // revient tout seul avec la semaine suivante
+    const slot = document.getElementById("t3Slot"); if (slot) slot.innerHTML = "";
+  }
+  /* Admin : interrupteur + résultat du sondage « Top 3 » (annonce Oui / Non dont le titre contient « Top 3 ») */
+  function t3AdminHtml(t, list) {
+    const poll = (list || []).find((a) => a.kind === "yes_no" && /top\s*3/i.test(a.title || ""));
+    const n = poll ? Number(poll.responses || 0) : 0, pc = (x) => (n ? Math.round(Number(x) * 100 / n) : 0);
+    const res = poll
+      ? `<p class="small muted" style="margin:10px 0 0">Sondage « ${esc(poll.title)} » · ${n} réponse(s)</p><div class="lka-res">${(poll.results || []).map((r) => `<div><p><span>${esc(r.choice)}</span><b>${Number(r.n)} · ${pc(r.n)} %</b></p><div class="lka-bar"><i style="width:${pc(r.n)}%;background:${r.choice === "Oui" ? "#13804a" : "#9aa8bd"}"></i></div></div>`).join("")}</div>`
+      : `<p class="small muted" style="margin:10px 0 0">Aucun sondage trouvé : crée une annonce « Oui / Non » dont le titre contient « Top 3 » pour voir son résultat ici.</p>`;
+    const rows = (t.rows || []).length
+      ? `<ol style="margin:4px 0 0;padding-left:20px">${t.rows.map((r) => `<li><b>${esc(r.name)}</b>${r.service ? " · " + esc(serviceLabel(r.service)) : ""} · ${Number(r.days)} j · ${esc(t3Min(r.minutes))}</li>`).join("")}</ol>`
+      : `<p class="small muted" style="margin:4px 0 0">Pas encore de classement pour cette semaine-là.</p>`;
+    return `<section class="card" style="margin-bottom:14px"><h3 style="margin:0">🏆 Top 3 de la semaine</h3>${res}
+      <label class="t3-sw ${t.enabled ? "on" : ""}" for="t3On"><span><b>Afficher aux candidats</b><small class="muted">En haut de la page « Parcours », mis à jour chaque lundi</small></span><input type="checkbox" id="t3On" ${t.enabled ? "checked" : ""}></label>
+      <p class="small" style="margin:0"><b>${t.enabled ? "Affiché" : "Serait affiché"} cette semaine</b> (${esc(t3Week(t.start, t.end))})</p>${rows}
+      <p class="small muted" style="margin:10px 0 0">Nom et corps uniquement, jamais le téléphone.</p></section>`;
+  }
+  function t3AdminBind() {
+    const cb = document.getElementById("t3On"); if (!cb) return;
+    cb.addEventListener("change", async () => {
+      const on = cb.checked;
+      if (!confirm(on ? "Afficher le top 3 de la semaine à tous les candidats ?" : "Ne plus afficher le top 3 aux candidats ?")) { cb.checked = !on; return; }
+      cb.disabled = true;
+      const { error } = await sb.rpc("lk_admin_set_top3", { p_on: on });
+      cb.disabled = false;
+      if (error) { cb.checked = !on; return toast(errText(error), "err"); }
+      T3.at = 0; toast(on ? "Top 3 affiché aux candidats ✓" : "Top 3 masqué pour tous.", "ok");
+      const body = document.getElementById("adminBody"); if (body) await adAnnonces(body);
+    });
   }
 
   /* ------------------------------------------------------------------ */
