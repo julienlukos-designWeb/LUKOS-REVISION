@@ -827,7 +827,7 @@
   }
   setInterval(() => { if (document.visibilityState === "visible") checkActivation(false); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkActivation(true); });
-  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "sujets", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche", incontournables: "incontournables" };
+  const TRACK_KIND = { matieres: "revision", revision: "revision", cours: "cours", annales: "annales", sujets: "sujets", quiz: "quiz", revoir: "quiz", examen: "examen", documents: "documents", recherche: "recherche", incontournables: "incontournables", directive: "revision" };
   async function renderExam(code, page, rest) {
     const exam = examByCode(code);
     document.body.className = "exam-" + code;
@@ -842,8 +842,8 @@
       if (page === "activer" || page === "essai") return go("#/p/" + code);
       if (TRACK_KIND[page]) track(code, TRACK_KIND[page]);
     }
-    examBottomNav(code, page === "revision" ? "matieres" : page === "examen" || page === "revoir" ? "quiz" : page === "annales" || page === "sujets" || page === "incontournables" ? "accueil" : page);
-    if (trial && (page === "documents" || page === "annales" || page === "cours" || page === "sujets")) { if (!S.data[code]) await trialView(code).catch(() => null); return trialLock(exam, page); }
+    examBottomNav(code, page === "revision" ? "matieres" : page === "examen" || page === "revoir" ? "quiz" : page === "annales" || page === "sujets" || page === "incontournables" || page === "directive" ? "accueil" : page);
+    if (trial && (page === "documents" || page === "annales" || page === "cours" || page === "sujets" || (page === "directive" && dirOf(code)))) { if (!S.data[code]) await trialView(code).catch(() => null); return trialLock(exam, page); }
     if (page === "cours" && courseOfExam(code)) {
       if (COURSES[rest[0]] && COURSES[rest[0]].replacedBy) return go(COURSES[COURSES[rest[0]].replacedBy].base);   // anciens liens vers la Constitution 2018
       const list = coursesOfExam(code), pick = list.find((c) => c.code === rest[0]);
@@ -864,6 +864,7 @@
     if (page === "annales") return await renderAnnales(exam, d, rest[0]);
     if (page === "revoir") { S.rv = null; return renderReview(exam, d); }   // chaque visite = nouvelle séance
     if (page === "incontournables") return renderInc(exam, d);
+    if (page === "directive") return renderDirective(exam, d, rest);
     return await renderExamHome(exam, d);
   }
 
@@ -890,6 +891,7 @@
       </div>
       ${isAdmin() ? "" : goalCard(exam)}
       ${d.trial || isAdmin() ? "" : progCard(exam, d)}
+      ${dirBanner(exam, d)}
       ${incBanner(exam, d)}
       ${reviewBanner(exam)}
       ${ANN_EXAMS.includes(exam.code) ? `<a class="ex-banner ann-banner" href="#/p/${exam.code}/annales"><span class="ex-ico" aria-hidden="true">📜</span><span><b>Annales de l'examen</b><small>Les vrais sujets de l'examen ${esc(exam.name)} avec leur corrigé officiel${lk}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>` : ""}
@@ -1081,7 +1083,7 @@
     if (!d.questions.length) { app.innerHTML = hero(exam, "Quiz " + exam.name, "Entraîne-toi et mesure ta progression.", "Quiz") + emptyBox("Le quiz sera disponible dès que les questions de ce parcours seront publiées."); return; }
     app.innerHTML = hero(exam, "Quiz " + exam.name, "Entraîne-toi et mesure ta progression.", "Quiz") +
       `<div class="card study"><form id="quizForm">
-        <label for="qzSub">Matière</label><select id="qzSub"><option value="">Toutes les matières (${d.questions.length} questions${d.trial ? " ouvertes" : ""})</option>${d.subjects.map((s) => { const n = (d.bySubject.get(s.id) || []).length; return n ? `<option value="${s.id}">${esc(s.name)} (${n})</option>` : `<option disabled>🔒 ${esc(s.name)} (après activation)</option>`; }).join("")}${incOpts(d)}</select>
+        <label for="qzSub">Matière</label><select id="qzSub"><option value="">Toutes les matières (${d.questions.length} questions${d.trial ? " ouvertes" : ""})</option>${d.subjects.map((s) => { const n = (d.bySubject.get(s.id) || []).length; return n ? `<option value="${s.id}">${esc(s.name)} (${n})</option>` : `<option disabled>🔒 ${esc(s.name)} (après activation)</option>`; }).join("")}${incOpts(d)}${dirOpts(exam.code, d)}</select>
         <label for="qzNum">Nombre de questions</label><select id="qzNum">${quizSizes(d)}</select>
         <label>Type de quiz</label>
         <div class="radio-cards"><label><input type="radio" name="qzMode" value="qcm" checked> QCM — 4 propositions</label><label><input type="radio" name="qzMode" value="auto"> Auto-évaluation — je me note</label></div>
@@ -1102,7 +1104,7 @@
     const sid = document.getElementById("qzSub").value;
     const n = Number(document.getElementById("qzNum").value) || 20;
     const mode = (document.querySelector('input[name="qzMode"]:checked') || {}).value === "auto" ? "auto" : "qcm";
-    const inc = /^inc:/.test(sid) ? incPool(d, sid.slice(4)) : null;   // sélection « Incontournables »
+    const inc = /^inc:/.test(sid) ? incPool(d, sid.slice(4)) : /^dir:/.test(sid) ? ((x) => (x ? dirPool(code, d, x.b, x.m, x.t) : []))(dirRef(code, sid.slice(4))) : null;   // sélection « Incontournables » ou « Directive 2027 »
     const pool = inc || (sid ? (d.bySubject.get(Number(sid)) || []) : d.questions);
     if (!pool.length) return toast("Aucune question disponible pour cette sélection.", "err");
     const items = shuffle(pool).slice(0, Math.min(n, pool.length)).map((q) => {
@@ -1115,7 +1117,7 @@
       }
       return { q, options, chosen: null, ok: null, shown: false };
     });
-    S.quiz = { exam: code, subjectId: sid && !inc ? Number(sid) : null, mode, items, i: 0, finished: false, saved: false, trial: !!d.trial };
+    S.quiz = { exam: code, subjectId: sid && !inc ? Number(sid) : null, mode, items, i: 0, finished: false, saved: false, trial: !!d.trial, dir: /^dir:/.test(sid) ? sid.slice(4) : null };
     drawQuiz();
   }
   function drawQuiz() {
@@ -1188,7 +1190,7 @@
     const verdict = pct >= 80 ? "Excellent travail !" : pct >= 60 ? "Bon résultat, continue ainsi." : pct >= 40 ? "Des bases solides, mais il faut réviser." : "Reprends les fiches de révision puis réessaie.";
     app.innerHTML = hero(exam, "Résultat du quiz", verdict, "Quiz") +
       `<div class="study"><div class="card center"><div class="score-ring" style="--p:${pct}"><div>${pct}%</div></div><h2>${correct} / ${z.items.length} bonnes réponses</h2><p class="muted">${z.trial ? "🎁 Ton essai gratuit du parcours " + esc(exam.name) + " est maintenant terminé. Active le parcours complet pour continuer : toutes les questions, quiz illimités et progression enregistrée." : z.saved ? "Résultat enregistré dans ta progression." : z.pending ? "📴 Résultat gardé sur le téléphone : il sera ajouté à ta progression dès le retour d'Internet." : "Résultat non enregistré."}</p>
-      <div class="row" style="justify-content:center">${z.trial ? `<a class="btn btn-primary" href="#/p/${exam.code}/activer">Activer le parcours</a><a class="btn btn-ghost" href="#/">Retour aux parcours</a>` : `<button class="btn btn-primary" data-act="qz-again">Nouveau quiz</button><a class="btn btn-ghost" href="#/p/${exam.code}">Retour au parcours</a>`}</div></div>
+      <div class="row" style="justify-content:center">${z.trial ? `<a class="btn btn-primary" href="#/p/${exam.code}/activer">Activer le parcours</a><a class="btn btn-ghost" href="#/">Retour aux parcours</a>` : `<button class="btn btn-primary" data-act="qz-again">Nouveau quiz</button>${z.dir ? `<button class="btn btn-soft" data-act="dir-quiz" data-ref="${esc(z.dir)}">🎯 Refaire ce quiz</button><a class="btn btn-ghost" href="#/p/${exam.code}/directive">Directive 2027</a>` : ""}<a class="btn btn-ghost" href="#/p/${exam.code}">Retour au parcours</a>`}</div></div>
       ${wrong.length ? `<div class="card" style="margin-top:14px"><div class="row between"><h3 style="margin:0">À revoir (${wrong.length})</h3>${z.trial ? "" : `<a class="btn btn-soft btn-sm" href="#/p/${exam.code}/revoir/new">🔁 Ajoutées à « Mes questions à revoir »</a>`}</div>${wrong.map((x) => `<div class="review-item"><b>${esc(x.q.question)}</b><div class="answer">${formatAnswer(x.q.answer)}</div></div>`).join("")}</div>` : ""}
       ${z.trial ? trialCta(exam, pct >= 60 ? "Continue sur ta lancée" : "Progresse avec le parcours complet") : ""}</div>`;
   }
@@ -1865,7 +1867,7 @@
     st.textContent = ".rj-live{display:inline-flex;align-items:center;gap:7px;font-weight:800;color:#13804a}.rj-live i{width:10px;height:10px;border-radius:50%;background:#16a34a;animation:rjp 1.6s infinite}@keyframes rjp{0%{box-shadow:0 0 0 0 rgba(22,163,74,.55)}70%{box-shadow:0 0 0 9px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}@media (prefers-reduced-motion:reduce){.rj-live i{animation:none}}.rj-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:14px 0;padding:14px 16px;border-radius:16px;background:#ecfdf3;border:1px solid #a6f4c5;color:#0b3a22;text-decoration:none}.rj-strip>span:nth-child(2){flex:1;min-width:220px}.rj-strip>b{color:#13804a;white-space:nowrap}.rj-strip.bk-warn{background:#fff7e6;border-color:#f5c26b;color:#7a4b00}.rj-strip.bk-warn>b{color:#9a5b00}.rj-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.rj-head .row{gap:8px}.rj-row p small{display:block;margin-top:2px}.rj-row .badge{margin-left:4px}.rj-ex{display:grid;gap:8px}.rj-exr{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#f5f8ff;border:1px solid #e3e8f0}.rj-exr small{color:#5b6b82}#rjQ{margin:10px 0}";
     document.head.appendChild(st);
   })();
-  const RJ_PAGES = { accueil: "Accueil", matieres: "Matières", revision: "Révision", quiz: "Quiz", examen: "Examen blanc", recherche: "Recherche", documents: "Documents", annales: "Annales", cours: "Cours", sujets: "Sujets corrigés", revoir: "À revoir", activer: "Paiement", essai: "Essai gratuit", incontournables: "Incontournables" };
+  const RJ_PAGES = { accueil: "Accueil", matieres: "Matières", revision: "Révision", quiz: "Quiz", examen: "Examen blanc", recherche: "Recherche", documents: "Documents", annales: "Annales", cours: "Cours", sujets: "Sujets corrigés", revoir: "À revoir", activer: "Paiement", essai: "Essai gratuit", incontournables: "Incontournables", directive: "Directive 2027" };
   const rjPage = (pg) => {
     if (!pg) return "—";
     const [a, b] = String(pg).split("/");
@@ -3040,6 +3042,7 @@
     if (act === "goal-edit") { const f = document.getElementById("goalForm"); if (f) f.hidden = !f.hidden; return true; }
     if (act === "imp-toggle") { impClick(el); return true; }
     if (act === "inc-f" || act === "inc-one" || act === "inc-quiz") { incAction(act, el); return true; }
+    if (/^dir-/.test(act)) { dirAction(act, el); return true; }
     if (act === "forgot") { S.authMode = "forgot"; renderForgot(); return true; }
     if (act === "rep-filter") { AD.repFilter = el.dataset.v; route(); return true; }
     if (act === "rep-set") { sb.rpc("lk_admin_set_report", { p_report: Number(el.dataset.id), p_status: el.dataset.v }).then(({ error }) => { if (error) toast(errText(error), "err"); else route(); }); return true; }
@@ -3168,6 +3171,251 @@
     const card = el.closest(".qcard"), meta = card && card.querySelector(".qmeta .row");
     if (card) card.querySelectorAll(".imp-badge").forEach((b) => b.remove());
     if (on && meta) meta.insertAdjacentHTML("beforeend", `<span class="badge imp-badge">⭐ Susceptible de tomber</span>`);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Directive 2027 : programme officiel de préparation, thème par thème */
+  /* (DQEG par bimestre, DAP par mois). Chaque thème contient seulement  */
+  /* les numéros des questions du parcours : les textes restent protégés */
+  /* dans la base et suivent les corrections faites dans l'Admin.        */
+  /* Format : { p: période, m: [[matière, [[thème, [numéros]], …]], …] } */
+  /* ------------------------------------------------------------------ */
+  const DIRECTIVE = {
+    DQEG: [
+      { p: "1er bimestre", m: [
+        ["Droits et devoirs",[["Protection des personnes et des biens",[573,5537,5817,571,734]],["Refus des missions occultes",[732]],["Lutte contre la corruption",[597,1290,1291,1292,5780,5974]],["Action en uniforme",[6017,5704,6991,6992,731,6988,1466]],["Secours aux personnes en danger",[574,6976,6977,6978,5853,1481]],["Droit d'identification",[1574]],["Droit d'arrestation",[539,540,541,544,545,546,552,5549,5655,5624,5690,5563,6078,5878,5870,5431,6954,6955,6958,6959,6960,6961,6990,1575,1576]],["Droit de conduire par mesure de police",[528,529,1577]],["Droit d'entrée et de passage",[1585]]]],
+        ["Correspondance militaire",[["Généralités sur la correspondance militaire et privée",[1647,1648,1649,1650,1651,5550,5778,5828,5611,5649,6076,5670,6927,6929,6930,6933]],["La lettre",[1652,5460,5631,6067,5843,6928,6931,6932,6934]],["Le bulletin de correspondance",[1658]],["Le compte rendu",[1654]],["La déclaration",[1655]]]],
+        ["Maintien de l'ordre",[["Généralités sur le M.O. (données psychologiques…)",[624,625,626,627,628,629,630,631,632,636,637,638,649,669,5621,5722,5917,5989,5939]],["Rapports de l'autorité civile et militaire",[639,640,641,642,643,644,645,646,647,648,692,693,5534,5646,6072,5958,5496]],["Composition des unités au M.O.",[652,653,654,655,658,5482,5769]],["Opérations de mouvement (marche, rassemblements, déplacement)",[651,656,657,659,660,6082,6020]],["Les haies",[670,671,672,673,674,675,6030,6014,5454]],["Les escortes",[677,1572,5842]],["La vague de ratissage",[678,679,5683,5599]],["Le barrage d'arrêt fixe fermé (BAF)",[680,681,682,683]],["Les formes dérivées des BAF",[5859]],["L'usage des armes et de la force",[688,689,690,691,692,693,694,695,696,5679,5554]]]],
+        ["Droit international humanitaire",[["Aperçu sur le DIH",[1605,1606,1607,1608,1609,1611,1612,1613,1614,1615,1624,1626,1637,1638,1639,1640]],["Conventions de Genève et protocoles additionnels",[1609,1610]],["Règles relatives à la conduite des hostilités",[1615,1616,1617,1618,1619,1620,1621,1622,1630,1631,1632,1633,1634,1635,1636,1641,1642,1643,1644,1645,1646]]]],
+        ["Culture générale",[["Géographie",[1664,1665,1666,1667,1668,1669,1670,1671,1672,1673,1674,1675,1682,1683,1684,1685,1686,1687,1688,1689,1701,5396,5402,5466,5498,5502,5530,5547,5772,5775,5782,5794,5881,5961,5980,6012,6023,6033,6041,6064,6088]],["Histoire",[1699]],["Économie",[1692,1676,1677,1678,1679,1680,1681,5971,5875,5596,5918,5694,6057,5818,5614,5785,5942,5962,5438,6011,5445,5490,5928,6065,5766,5682,5399,5733,5461,5686,5715,5654,5449,5806,5864]],["La défense",[]],["Valeurs culturelles",[1700]],["Institutions et organisations",[1690,1691,1693,1694,1695,1696,1697,1698,5616,5831,5548,5513,5425,5966,5796,5973,5913,5699,5724,5787,5407,5401]]]],
+        ["Instruction générale",[["Grammaire : pronoms et adjectifs, adjectifs numéraux",[]],["Mathématiques : pourcentage, règle de trois, capital, intérêt, taux",[]],["Géographie : le Sénégal (situation, limites, étendue, relief)",[1664,1665,1666,1667,1668,5396,6012]]]],
+        ["Droit pénal général",[["Les circonstances aggravantes",[1153,1162,1163,1164,1165,1166,5480,5600,5420,5696,5894,5481]],["Les circonstances atténuantes",[1181,1182,1187,5629,5590,5671]],["Les excuses",[1183,1184,1185,1186,1187,5824,5930,5663,5791,6058,5394]],["La récidive",[1167,1168,1169,1170,1171,1172,1173,1174,1175,1180,5606,5592,6063,5993,5886,5927,6036,7075]]]],
+        ["Procédure pénale théorique",[["Organisation judiciaire du Sénégal",[1067,1068,1069,1071,1072,1076,1077,1079,5401,5464,5462,5988,5719,6000,5825,5789,5788,5578,851]],["Le ministère public",[916,917,933,934,935,936,937,938,939,940,941,942,943,944,945,946,5910,6079,5703,5701,5907,5648,5512]],["L'action civile",[925,926,927,928,929,930,931,932,5777,5478,5594,5994,5848,5893]],["L'action publique",[913,914,915,918,919,920,921,922,923,924,932,5583,6015,5710,5830,5617,5867,593,5947]],["La juridiction d'instruction",[1014,1017,1018,1019,1020,1021,1022,1023,1024,1025,1026,1027,1028,1029,1030,1031,1055,1056,1057,1058,1059,1060,1061,6010,5999,5584,6040,5740,5711,5892,5511,5888]],["L'enquête préliminaire",[752,825,826,827,1006,1007,1008,1009,1010,1011,5475,5731,6053,5552,5535,5955,5700,5573]],["L'enquête de crime ou délit flagrant",[542,543,828,829,830,831,832,977,978,979,980,981,982,983,984,985,986,5673,5404,5642,6951,6952,1559,1560]]]],
+        ["Procédure pénale pratique",[["Les enquêtes judiciaires (généralités)",[761,762,763,764,822,823,824,5819]],["Le rôle de l'enquêteur",[744,819,820,6039,5527,7031]],["Notion sur la direction d'enquête",[827,832,945,956,5476]],["Les procès-verbaux (généralités, classification, valeur)",[765,769,770,771,5556,5895,5941,5935,5687,1470,1539,1540,1541,1542,1543,1544,1546,1548,5434,5620,5615]],["Transport sur les lieux : alerte et préparation",[5981]],["Dispositions à prendre à l'arrivée sur les lieux",[986]],["Le gel des lieux",[747,751]],["Constatations et mesures prises",[745,746,749,750,5573]],["Le rôle du gradé",[]],["Croquis et planche photographique",[748,7002]],["Perquisitions et saisies",[512,513,514,515,516,517,524,530,531,532,533,534,535,536,538,757,988,989,1547,1580,1582,5471,5597,5662,5702,5938,5964,6944,6946,6948,6949,7008,7009,7010]],["Les scellés",[537,622,758,759,5827,6950]]]]] },
+      { p: "2e bimestre", m: [
+        ["Police administrative",[["Surveillance des foires et marchés",[1363,1364,1365,1366]],["Individus dangereux pour la sécurité publique",[1409,1410,1411,1298,1299,5965,6038,5474,5803]],["Répression de l'ivresse publique et manifeste",[1396,5770]],["Protection de l'environnement (faune et flore)",[1377,1378,1379,1319,6083,5985,5501]],["Réglementation de la chasse et de la pêche",[1380,1381,1382,1383,1384,1385,1386,1387,1388,5432,5577,5748,5493,6068,5763,5835]],["Commerce et détention des armes et explosifs",[]],["Police des constructions",[]],["Police de la presse et de l'affichage",[]],["Police de la navigation aérienne",[]],["Santé publique : épidémie, épizootie",[1371,1372,1373,1374,1375,1376,5572,5689,5919,5739,5809,5866]],["Police des zones rurales",[1482]],["Police des voies de communication",[1398,1399,1401,1405,5500,5863,6031,5543,5883]],["Événements calamiteux : cas général",[1329,1402,1403,1404,1406,1478,1538,5757,5853,5607]],["Accident d'aéronef",[1408,5799,5786]],["Inondation",[1407,5833]],["Incendie de village et de forêts",[1478,5607]]]],
+        ["Organisation et statut",[["Commandement de la Gendarmerie territoriale",[869,870,871,888,1512,6049]],["Commandement de la Gendarmerie mobile",[872,873,888,5484,5609,5665,6055,5801,5953,5970,5506]],["Commandement des Écoles",[874,5716,5675,5602,5483]],["Dispositions communes aux officiers et sous-officiers",[893,5428]],["Dispositions particulières aux officiers",[895,6090]],["Dispositions particulières aux sous-officiers",[896,898,909,6004,5455]],["La notation",[]],["L'avancement",[906]],["Le perfectionnement",[902,903,904,905,5750,5871,6066]],["Les départs et renvois",[899,907,910,911,912,5634,5637,6005,6051]],["Dispositions diverses",[894,5712,5759,908]],["Les gendarmes auxiliaires",[897,901]]]],
+        ["Correspondance militaire",[["La correspondance privée",[]],["Le télégramme officiel",[1656]],["La note de service",[1657]],["Le procès-verbal",[1659]],["Le bordereau d'envoi",[1660]],["Le transmis",[]],["Le rapport (circonstancié, de punition, d'enquête, de convenance…)",[1661,5726,7129]],["Protection et transmission des correspondances",[1648,1662,1663,5559]]]],
+        ["Droits et devoirs",[["Responsabilités civile et pénale du militaire",[587,588,589,590,591,592,619,6985,6986,6987,6989]],["Droit de faire des barrages",[565,566,1578,5567,790,791,792,793,5636,5613,5956]],["Droit d'usage des armes",[564,1579,5523,5865,5978,6963,6964,6965,6966,6967,6968,6969,6970,6971,6972,6973]],["Droit de perquisition",[512,513,514,515,516,517,524,1580,5702,5938,6943,6944,6945,6946]],["Droit de fouille",[518,519,520,521,522,523,1581,6956]],["Droit de saisie",[530,531,532,533,534,535,536,537,538,1582,5964,5827,5662,5597,5870,6948,6949,6950]]]],
+        ["Maintien de l'ordre",[["La vague de refoulement",[684,685,686,679,5532,5457]],["Le bond offensif",[687]],["La charge",[684,685,5816,5457]],["Usage des armes en unité constituée",[688,689,690,691,692,693,694,5679]],["Légitime défense individuelle et collective",[695,696,5554]],["Les arrestations au M.O.",[711,712,713,714,715,716,717,6008,5685]],["L'escorte des individus appréhendés",[718,719,720]]]],
+        ["Police de la circulation routière",[["Conduite sous l'empire d'un état alcoolique",[567,568,569,570,1584,5943,5882,5435,5972,6974,6975]],["Accident : alerte, préparation, transport sur les lieux",[1474,1476,1556,5924,5397]],["Accident : protection des lieux, poste de régulation",[454,1476,1556]],["Accident : constatations sur les lieux et les véhicules",[436,1476]],["Accident : croquis et planches photographiques",[1475,748]],["Accident : les auditions",[760,5688]],["Rédaction : PV d'infraction au code de la route",[432,433]],["Rédaction : infraction entraînant l'annulation du permis",[472,5684]],["Rédaction : accident corporel de la circulation",[436]]]],
+        ["Service dans la Gendarmerie",[["Les visites des communes",[]],["Les patrouilles à la résidence",[1473,5742]],["La surveillance des personnes gardées à vue",[7140,5729,6009]],["Les transfèrements",[839,840,841,842,843,844,845,846,5996,7034,7035,7036,7037,7038,7039,1570,5795]],["Attributions des personnels",[1517,1518,1520,1521,1522,5528]],["Police des personnes",[1341,1345,1350,1356,1362,818]],["Salubrité publique",[1479,6035,5544]],["Travaux aux frontières",[1483,5676]]]],
+        ["Droit international humanitaire",[["Le comportement dans l'action",[1615,1633]],["Armes interdites et comportements prohibés",[1616,1617,1619]],["Étude des signes distinctifs",[1620,1633]],["Traitement des prisonniers de guerre",[1610]],["Protection de la population et des biens civils",[1608,1621,1635,1636]]]],
+        ["Culture générale",[["Géographie",[1664,1665,1666,1667,1668,1669,1670,1671,1672,1673,1674,1675,1682,1683,1684,1685,1686,1687,1688,1689,1701,5396,5402,5466,5498,5502,5530,5547,5772,5775,5782,5794,5881,5961,5980,6012,6023,6033,6041,6064,6088]],["Histoire",[1699]],["Économie",[1692,1676,1677,1678,1679,1680,1681,5971,5875,5596,5918,5694,6057,5818,5614,5785,5942,5962,5438,6011,5445,5490,5928,6065,5766,5682,5399,5733,5461,5686,5715,5654,5449,5806,5864]],["La défense",[]],["Valeurs culturelles",[1700]],["Institutions et organisations",[1690,1691,1693,1694,1695,1696,1697,1698,5616,5831,5548,5513,5425,5966,5796,5973,5913,5699,5724,5787,5407,5401]]]],
+        ["Instruction générale",[["Grammaire : le verbe (voix, conjugaisons, modes, temps, participe passé)",[]],["Mathématiques : longueur, capacité, poids, surfaces, mesures agraires",[]]]],
+        ["Droit pénal général",[["La complicité",[1148,1149,1150,1151,1152,1153]],["La coaction",[1150,1151,5477]],["Le concours d'infractions",[1177,1178,1179,1180,5526,5586,5626,6032]],["Les peines",[1114,1155,1156,1157,1158,1159,1160,1161,1201,1202,5408,5709]],["Le sursis",[1196,1197,5810,7076,7077,7078,7079,7080,7083]]]],
+        ["Procédure pénale théorique",[["La délégation judiciaire",[516,1045,1046,1047,1048,1049,5751,5932,5645,5415]],["Les voies de recours",[1081,1082,1083,1084,1085,1086,5426,5738,5647,5758,5946,5850,5610,5781,5579,5969,5560,5880,5589,5697]],["Protection légale du domicile",[498,499,500,501,502,503,504,505,506,507,508,509,510,511,526,527,5909,5406,5666,6943,6945,6953]],["Liberté individuelle et droit d'arrestation",[539,540,541,542,543,544,545,546,583,585,1575,1576,5549,5655,5624,5690,6954,6955,6990]],["La garde à vue (flagrant délit)",[548,549,550,551,991,992,993,994,995,996,997,998,999,1000,1001,1013,1545,1561,5612,5650,5991,6069,5540,5489,5860,6048,5836,6957]],["La rédaction des procès-verbaux",[770,5895,5556,5935,5687,1539,1540,1541,1542,1543,1546,1548]],["Les perquisitions",[512,513,514,515,516,517,524,1547,1580,5702,5938,6944,6946]]]],
+        ["Police judiciaire militaire",[["La justice militaire (fonctionnement, composition, organisation)",[1413,1415,1416,1417,1418,1419,1420,1421,1422,1423,1424,1425,1426,1431,1432,1433,1434,1435,5638,5753,5469,5508,5525,5868,5925,5986,7101,7102,7103,7104]],["Les personnes chargées de la justice militaire",[1427,1428,1429,1430,1553,5429,5773,5555,7106,7107]],["La rébellion",[1460,1294]],["La désertion",[1448,1449,1450,1451,1452,1453,1454,5854,5902,5804,1277,7112,7113]],["L'insoumission",[1442,1443,1444,1445,1446,1447,5902,7111]],["Les atteintes à la sûreté de l'État",[1278,1279,1412,1457,5447,5841,5998,5916,5568]],["Exercice : arrestation d'un insoumis",[1444,1447]],["Exercice : arrestation de déserteurs",[1450,1453,7113]],["Gestion et administration des réserves",[1566,5581,5576,5619,5756,7118,7119,7120]]]]] },
+      { p: "3e bimestre", m: [
+        ["Droits et devoirs",[["Droit de réquisition",[555,556,557,558,559,560,561,562,563,1583,5427,6962]],["Droit de prescrire l'examen du sang",[567,568,569,570,1584,5943,5882,5435,5972,6974,6975]],["Devoir de respecter la liberté individuelle",[540,5655,583,584,585,1281,5692]],["Devoir de discrétion professionnelle",[576,577,578,579,580,1586,5423,6019,6979,6980,6981,6982]],["Devoir de liaison avec les services de police",[1587]],["Respect des droits de l'Homme",[]],["Abus d'autorité",[553,584,586]],["Abus de pouvoir",[554,583,584]]]],
+        ["Service dans la Gendarmerie",[["La recherche de malfaiteurs",[778,779,780,781,782,783,784,785,786,787,788,789,5693,5672,5705,5771,6087,7013,7014,7021]],["L'identification systématique",[803,804,805,806,807,808,809,810,5539,5761,5707,7022,7023,7024,7025]],["Les affaires à suivre",[794,795,796,5661,5468,7017]],["Les recherches spéciales",[797,798,799,800,801,802,5957,5444,5514,7015,7018,7019,7020]],["Service du fichier de la Gendarmerie",[807,808,811,812,813,814,815,5485,5765,5749,6094,5869,5623,5718,5944,7026]]]],
+        ["Maintien de l'ordre",[["L'évacuation de locaux occupés",[723]],["Le poste",[721]],["La patrouille",[722]],["M.O. rural : principes d'action",[727]],["M.O. rural : mécanismes de progression",[728]],["M.O. rural : importance et rôle des appuis",[]]]],
+        ["Droit international humanitaire",[["Le rôle du CICR en cas de conflits armés",[1637,1638,1639,1640]],["Les infractions au DIH",[1622,1623]],["Responsabilités internationales des États",[1607,1623,1626,1628]]]],
+        ["Culture générale",[["Géographie",[1664,1665,1666,1667,1668,1669,1670,1671,1672,1673,1674,1675,1682,1683,1684,1685,1686,1687,1688,1689,1701,5396,5402,5466,5498,5502,5530,5547,5772,5775,5782,5794,5881,5961,5980,6012,6023,6033,6041,6064,6088]],["Histoire",[1699]],["Économie",[1692,1676,1677,1678,1679,1680,1681,5971,5875,5596,5918,5694,6057,5818,5614,5785,5942,5962,5438,6011,5445,5490,5928,6065,5766,5682,5399,5733,5461,5686,5715,5654,5449,5806,5864]],["La défense",[]],["Valeurs culturelles",[1700]],["Institutions et organisations",[1690,1691,1693,1694,1695,1696,1697,1698,5616,5831,5548,5513,5425,5966,5796,5973,5913,5699,5724,5787,5407,5401]]]],
+        ["Instruction générale",[["Grammaire : la phrase, les propositions, les mots invariables",[]],["Mathématiques : distances, vitesse, conversions des mesures agraires",[]]]]] }],
+    DAP: [
+      { p: "Octobre", m: [
+        ["Organisation et statut",[["Organisation de la Gendarmerie (généralités)",[4382,4436,4451,4461]],["Le Haut Commandement",[4383,4384,4385,4386,4387,4388,4389,4434,4439,4444,4445,4450,4452,4454,4455,4456,4458,6855,6860,6909]],["L'inspection de la Gendarmerie nationale",[4390,4435]],["Commandement de la Gendarmerie mobile",[4391,4392,4393,4394,4395,4396,4397,4398,4399,4400,4438,4446,4459]],["Commandement de la Gendarmerie territoriale",[4403,4404,4440,4449,4457,6856,6906]],["Les écoles de Gendarmerie",[4405,4408,4443,6907]],["Les services d'administration et de soutien",[4406,4407,4409]],["Les formations spécialisées",[4401,4402,4411,4453]],["Le pôle judiciaire",[6857]],["La Légion de Quartier Général",[4436]]]],
+        ["Méthodes et techniques",[["L'action en uniforme",[4219,4220,4221,4222]],["Les missions occultes",[4223]],["Prévention / Répression",[4224,4225,4226,4227]],["Connaissance des infractions par la Gendarmerie",[4228,4229,4230,4231,4232,4233,4234,4235,4236,4237,4238]],["Les constatations",[4239,4244,4245,4246,4379]],["Empreintes et traces",[4247,4248,4249,4250,4251,4252,4370,4378]],["L'état des lieux",[4240,4241,4242,4243,6910]],["Le signalement",[4253,4284]],["L'audition",[4259,4268,4274]],["Le témoignage",[4269,4270,4271,4272,4273]],["La prise de déclaration",[4277,4278,4279,4280,4281]]]],
+        ["Maintien de l'ordre",[["Généralités sur le M.O.",[4105,4106,4107,4108,4109,4112,4113,4114,4115,4117,4150,4211,4212,4215,4217,4218]],["Données psychologiques",[4110,4111,4213]],["Rapports de l'autorité civile et de l'autorité militaire",[4116,4118,4119,4120,4121,4122,4123,4124,4125,4126,4127,4128,4129,4130,6862,6863]],["Mouvements élémentaires au M.O.",[4133,4134,4135,4140,4141,4142,4143]],["Les attroupements interdits (provocation, participation)",[4146,4147,4148,4149,4185,4186,4214]],["Outrage à commandant ou agent de la force publique",[4190]]]],
+        ["Service de la Gendarmerie",[["La surveillance",[5110,5149,6869]],["La police des personnes",[4885,5110]],["Principes généraux de l'action de la Gendarmerie",[5091,5092,5093,5094,5095,5096,5150,5152,5156,5158,6912]],["Les attributions des personnels",[5104,5105,5106,5107]],["Police de la route et accidents de la circulation",[5111,5112,5113,6867,6926]],["Le service d'ordre",[5115,6864]],["Le maintien de l'ordre",[5116]]]],
+        ["Droits et devoirs",[["Devoirs généraux de la Gendarmerie",[4012,4084,4085]],["Protection des personnes et des biens",[4084,4086,4087]],["Secours aux personnes en danger",[4088]]]],
+        ["Police de la route",[["La signalisation routière",[3888,3889,3890,3891,3892,3893,3894,3895,3896,3897,3898,3899,3900,3980,3981,3982,3983,3984,3985,4010]],["Dispositions applicables à tous les usagers",[3901,3902,3903,3905,3906,3907,3908,3909,3910,3911,3912,3913,3914,3915,3916,3917,3918,3919,3920,3921,4004,4007]],["Dispositions applicables aux véhicules automobiles",[3904,3959,3960,3961,3969,3970,3971,3972,3973,3974,3975,3995,3996,3997,3998]]]],
+        ["Service intérieur",[["Obligations et devoirs des chefs de tous grades",[5162]],["Le drapeau",[5234]],["Les traditions",[5164,5184,5185]],["Les emblèmes",[5232,5233,5235,5236,5237,5238,5239]],["L'esprit de corps",[]]]],
+        ["Police et organisation administratives",[["Le Président de la République",[4829,4832]],["Le Gouvernement et les ministères",[4833,4834]],["L'Assemblée nationale",[4830,4835]],["Le pouvoir judiciaire (généralités)",[4828,4831]],["Le Conseil constitutionnel",[4836,4584]],["La Cour suprême",[4583]],["La Cour des comptes",[4839,4587]],["Le Conseil supérieur de la magistrature",[]]]],
+        ["Police judiciaire",[["La classification des infractions",[4646,4647,4648,4649,4650,6922]]]]] },
+      { p: "Novembre", m: [
+        ["Organisation et statut",[["Organismes d'administration et de soutien (SSGN, CAGN, CSM, CAI, CSIG)",[4406,4407,4409,4410,6858,6859,6908]]]],
+        ["Droits et devoirs",[["Droit de réquisition dans l'enquête préliminaire",[4067,4068,4069]],["Protection légale du domicile",[4015,4016,4017,4018,4019,4020,4021,4022,4023,4024,4025,4026,4027,4028,4029,4037,4097,6870,6915]],["Droit de saisie",[4040,4041,4042,4043,4044,4045,4046,4057,4100,4101,6873,6874]],["Respect de la liberté individuelle",[4048,4085,6878]],["Protection des personnes et des biens",[4084,4086,4087]],["Secours aux personnes",[4088]],["Discrétion et secret professionnel",[4090,4091,4092,4104]],["Le serment",[4093,4094,5186]]]],
+        ["Service intérieur",[["Le Haut-commandant de la Gendarmerie nationale",[4445,5226,6855,6860]],["Le Haut-commandant en second",[4386,4458,6909]]]],
+        ["Maintien de l'ordre",[["Violences et voies de fait à agent de la force publique",[4191]],["Violation de domicile",[4195]],["Violences commises par commandant ou agent de la force publique",[4196]]]],
+        ["Méthodes et techniques",[["Les transfèrements",[4359,4360,4361,4362,4363,4364,4365,4366,5140]]]],
+        ["Police de la route",[["Le gendarme et l'usager de la route",[3881,3882,3883,3884,3885,3886,3976,3977,3978,3979]],["Les postes",[3947,3948,3949,4009,6883]],["Les patrouilles",[3951]],["Prévention / Répression",[3883,3887,3945,3946]],["Le relevé des infractions",[3925,3935,3936,3937,3938,3939,3994]]]],
+        ["Géographie",[["Situation",[5253,5254,5356]],["Limites",[5255,5336]],["Étendue",[5256,5361,6905]],["Relief",[5257,5344,5353,5360]],["Côtes",[5258,5358]],["Climats",[5259,5343]],["Régions naturelles",[5260]],["Cours d'eau",[5261,5262,5263,5340]],["Lacs",[5264,5346,5355]]]],
+        ["Police judiciaire",[["Notions sommaires de droit pénal général",[4640,4641,4642,4643,4661,4674,6894]],["Notions sommaires de procédure pénale",[4462,4475,4483,4494,4547,4630,4635]],["Notions de droit pénal spécial",[4777,4784,4785,4788,4789,4790,4794]]]],
+        ["Police judiciaire militaire",[["La justice militaire",[4998,4999,5000,5001,5002,5003,5004,5005,5006,5008,5009,5021,5022,5023,5025,5032,5033,5034,5075,5076,5079,5080,5082,5083,5087,6901,6902,6903]],["Les personnes chargées de la police judiciaire militaire",[5010,5026,5031,5085]]]],
+        ["Police et organisation administratives",[["Le pouvoir central",[4827,4828,4829,4832,4833]],["Les ministres",[4834]],["Le ministre de l'Intérieur",[]],["Gouverneur, préfet, sous-préfet, chef d'arrondissement",[]],["Le maire",[4852]],["La région et les services régionaux",[4849,4850]],["La commune et les services communaux",[4851,4852]],["La communauté rurale",[4853,4854]]]]] },
+      { p: "Décembre", m: [
+        ["Organisation et statut",[["Statut du personnel sous-officier",[4414,4415,4417,4418,4419,4421,4422,4423,4424,4425,4426,4427,4428,4429,4430,4431,4432,4433,4442,4447,4448]]]],
+        ["Maintien de l'ordre",[["Les arrestations au M.O.",[4197,4198,4199,4200,4201,4202]],["L'escorte des personnes appréhendées",[4203,4204,4205,6861]],["L'usage des armes et de la force",[4175,4176,4177,4178,6862,6863]],["Formation d'ensemble du M.O.",[4136,4137,4138,4139,4140,4141,4142]],["La légitime défense",[4179,4180,4181]],["Port d'armes prohibées apparentes ou cachées",[4189]]]],
+        ["Service intérieur",[["Attributions du commandant de la GT",[]],["Attributions des commandants de légion territoriale",[5227]],["Attributions des commandants de compagnie",[5228]],["Attributions des adjoints au commandant de compagnie",[]]]],
+        ["Police de la route",[["La circulation militaire et son contrôle",[3952,3953,3954,3955,3956,3957,3958]],["Les permis de conduire",[3962,3963,3964,3965,3966,3967,3968,4006]],["Contrôles et sanctions",[3926,3927,3928,3929,3930,3931,3932,3933,3934,3950,3993,4008]],["Dispositions diverses",[3986,3987,3988,3989,3990,3991,3992,3999,4000,4001,4002,4003]]]],
+        ["Service de la Gendarmerie",[["Concours de la Justice",[5114,5138,5139,5140,5141]],["Réquisition et demande de concours",[4122,4123,4124,4125,4126,4858,4859,4994,4995]],["Service d'honneur et d'escorte",[5143]]]],
+        ["Droits et devoirs",[["Droit d'identification",[]],["Droit d'arrestation",[4047,4048,4049,4050,4051,4052,4053,4054,4055,4056,4057,4058,4059,4062,4066,6875]],["Droit de conduire par mesure de police",[4039,5144]]]],
+        ["Géographie",[["Ressources",[5267,5268,5269,5270,5271,5272,5359]],["Élevage",[5273,5274,5275]],["Pêche",[5288,5289,5290,5291]],["Agriculture",[5278,5279,5280,5281,5282,5283,5284,5285,5286,5334]],["Industrie",[5287]]]],
+        ["Police et organisation administratives",[["Renseignements d'intérêt général et d'intérêt local",[4863,4864,4865,4866,4867,4997]]]],
+        ["Police judiciaire",[["Les faits punissables",[4641,4645]],["Éléments constitutifs de l'infraction",[4642,4643]],["La tentative",[4652,4653,4654,4655,4656,4657,4658,4659,6895]],["La complicité",[4671,4672,6896]],["Le recel (choses, cadavres, malfaiteurs)",[4673,4794,4795,4796]]]]] },
+      { p: "Janvier", m: [
+        ["Droits et devoirs",[["Droit de faire des barrages",[4075,4102]],["Droit d'usage des armes",[4072,4073,4074]],["Droit de réquisition",[4067,4068,4069,4070,4071,6876,6877]],["Droit de prescrire l'examen du sang",[4076,4077,4078,4079,4080,4081,4082,4083]],["Droit d'entrée et de passage dans certains lieux",[4019,4038]]]],
+        ["Maintien de l'ordre",[["Bris de clôture",[4192]],["Destructions, dégradations, dommages",[4193]],["Destruction et dégradation de monuments",[4194]]]],
+        ["Service intérieur",[["Attributions du commandant de la GM",[4459]],["Attributions des commandants de légion mobile",[5227]],["Attributions des commandants d'escadron",[5228]]]],
+        ["Service de la Gendarmerie",[["Missions particulières en temps de guerre",[5135,5136]],["Défense civile et protection civile",[5137,5159]]]],
+        ["Méthodes et techniques",[["Recherche des infractions dans le flagrant délit",[4282,4283,4285,4286,4287,4288,4289,4290,4291,4292,4293,4294,4295,4296,4297,4298,4299,4300,4301,4302,4303,4304,4349,4350,4351,6899]],["L'identification systématique",[4316,4317,4320,4321,4322,4323,4326]],["Les fichiers de la brigade",[4328,4329,4330,4331,4332,4333,4334,4335,4336,4337,4338,5203,6900]],["Utilisation des fiches et imprimés",[4314,4324,4325,4327,4339]]]],
+        ["Police de la route",[["Délit de fuite",[3923,4005]],["Refus d'obtempérer",[3922,3924]],["Les accidents de circulation",[3940,3941,5112,5113,6867,6926]]]],
+        ["Géographie",[["Les voies de communication",[5292,5293,5294,5295,5296,5297,5298,5299,5300,5301,5302,5339,5352,5357]],["Commerce intérieur et extérieur",[5303,5304,5305,5306,5307,5308,5309]],["Population et villes",[5310,5312,5362]]]],
+        ["Police et organisation administratives",[["Police des étrangers",[4868,4869,4870,4871,4872,4873,4874,4875,4876,4877,4878,4879,4880,4881,4882,4883,4884]],["Police de la chasse",[4931,4932,4933,4934,4935,4936,4937,4938,4939,5170,6921]],["Police des marchés et foires",[4917,4918,4919,4920,6889,6890,6891]]]],
+        ["Police judiciaire",[["Définition et classification des peines",[4674,4675,4676,4677,4678,4679,4680]],["L'extrait de jugement et l'extrait d'arrêt",[4354,4355,4572,5114]],["La contrainte par corps",[4356,4357,4358,4573]],["Le casier judiciaire",[4700,4701,4702]],["Les mandats",[4352,4562,4563,4564,4565,4566,4567,4568,4569,4570,4571]]]]] },
+      { p: "Février", m: [
+        ["Méthodes et techniques",[["Les mandats",[4352,4562,4563,4564,4565,4566,4567,4568,4569,4570,4571]],["Mise en exécution des mandats",[4052,4053,5138]],["Autres décisions de justice",[4353,4354,4355,4356,4357,4358,6911]]]],
+        ["Service intérieur",[["Le commandant de brigade",[5204,5207,5247,6919]],["Les sous-officiers adjoints au commandant de brigade",[6885]],["Le commandant de l'escadron mobile",[5228]]]],
+        ["Maintien de l'ordre",[["Atteinte à la liberté du travail",[4187]],["L'usage des armes et de la force",[4175,4176,4177,4178,6862,6863]]]],
+        ["Police de la route",[["Le casier des contraventions",[3942,3943,3944]],["Les permis de conduire",[3962,3963,3964,3965,3966,3967,3968,4006]]]],
+        ["Service de la Gendarmerie",[["Cataclysme et sinistre",[5117,5118,6914]]]],
+        ["Droits et devoirs",[["L'arrestation hors le cas de flagrant délit",[4050,4051,4052,4053,4054,4055]]]],
+        ["Géographie",[["Organisation administrative",[5313,5345,5350,5363]],["Les régions",[5311,5338,5348]],["La commune de Dakar",[5314]]]],
+        ["Police et organisation administratives",[["Police sanitaire des animaux",[4948,4949,4950,4951,4952,4953,6892]],["Police municipale",[4965]],["Protection des bois et forêts",[4847,5333]],["Protection des végétaux et des récoltes",[]]]],
+        ["Police judiciaire",[["L'enquête préliminaire : généralités",[4346,4539,4540,4541,4542,4543]],["L'enquête préliminaire : pouvoirs des enquêteurs",[4347,4348,4544,4545,6897,6923]]]],
+        ["Police judiciaire militaire",[["La désertion",[5051,5052,5053,5054,5084,5088,5090,5132,6904,6925]],["Le pillage",[5062]]]]] },
+      { p: "Mars", m: [
+        ["Droits et devoirs",[["Attentats à la liberté contre les particuliers",[4062,4063,4065,4775,4800,6878,6879]],["Attentats à la liberté contre la chose publique",[4064,4801,4802,6880,6917]]]],
+        ["Maintien de l'ordre",[["Formation d'ensemble du M.O.",[4136,4137,4138,4139,4140,4141,4142]],["La légitime défense",[4179,4180,4181]],["Port d'armes prohibées apparentes ou cachées",[4189]]]],
+        ["Service intérieur",[["Communication des ordres",[5202,5222]],["Le cahier de service",[4367,5154,5197,5198,5199]],["Le bulletin de service",[5153,5200,5201,6884]],["Le fichier de surveillance",[4331,4336,4337]]]],
+        ["Police de la route",[["Contrôles et sanctions",[3926,3927,3928,3929,3930,3931,3932,3933,3934,3950,3993,4008]],["Dispositions diverses",[3986,3987,3988,3989,3990,3991,3992,3999,4000,4001,4002,4003]]]],
+        ["Service de la Gendarmerie",[["Salubrité publique",[5119,5145]],["Travaux aux frontières",[5120]],["Application des textes spéciaux",[5121]]]],
+        ["Police judiciaire",[["Notions de droit pénal spécial",[4777,4784,4785,4788,4789,4790,4794]],["Refus de prêter main-forte",[]],["Corruption de fonctionnaires",[4803,4804,4805]]]],
+        ["Géographie",[["Population et villes",[5310,5312,5362]]]],
+        ["Police et organisation administratives",[["Salubrité publique : épidémie, aliénés, stupéfiants",[4925,4944,4945,4946,4947,4823,4824]],["Salubrité publique : épizootie, transhumance",[4948,4949,4950,4951,4952,4953,6892]],["La voirie",[4967,4968,4969,4970,4971]],["Les événements calamiteux",[4866,4867,4972,4973,4974,4975,4976,4977,4978,4979,4980,6893]]]],
+        ["Police judiciaire militaire",[["Les atteintes à la sûreté de l'État",[4797,4798,4799,4989,4990,4991,4992,5064]]]]] },
+      { p: "Avril", m: [
+        ["Droits et devoirs",[["Responsabilité pénale et civile des militaires",[4013,4014,6881,6882]],["Cas où ils sont considérés en service",[4095]]]],
+        ["Service intérieur",[["Ordre intérieur des casernes",[5174,5175,5176,5177,5178,5179,5180,5181,5182,5183,5213,5216,5217,5218,5219,5242,5244,5245,5249,5250]]]],
+        ["Service de la Gendarmerie",[["Concours au ministre des Finances",[5142,5157,6868]]]],
+        ["Maintien de l'ordre",[["Bris de clôture",[4192]]]],
+        ["Géographie",[["OMVS",[5315,5316,5317,5318,5319]],["OMVG",[5320]],["CILSS",[5321]],["UEMOA",[5322,5323,5326]],["CEDEAO",[5324,5325,5326]]]],
+        ["Police et organisation administratives",[["Voyageurs et logeurs : obligations et responsabilité",[6887,6888]],["Voyageurs et logeurs : rôle de la Gendarmerie",[4341,4899]]]],
+        ["Police judiciaire",[["Les incendies (volontaires ou involontaires)",[4821,4822]],["Coups et blessures volontaires",[4756,4757,4758,4759,4760,4761,4762,4763]],["Coups et blessures involontaires",[4769,4770,4771]]]],
+        ["Police judiciaire militaire",[["L'exercice de la police judiciaire militaire",[5011,5012,5013,5020,5027,5028,5029,5030,5045,5077,5086]]]]] },
+      { p: "Mai", m: [
+        ["Méthodes et techniques",[["Les mandats",[4352,4562,4563,4564,4565,4566,4567,4568,4569,4570,4571]],["Mise en exécution des mandats",[4052,4053,5138]],["Autres décisions de justice",[4353,4354,4355,4356,4357,4358,6911]]]],
+        ["Service intérieur",[["Les écritures",[5204,5220,5221,5223,5247,5252]],["L'instruction",[5187,5188,5189,5190,5191,5192]]]],
+        ["Maintien de l'ordre",[["Destructions, dégradations, pillage",[4193]],["Destruction et dégradation de monuments",[4194]]]],
+        ["Police de la route",[["Délit de fuite",[3923,4005]],["Refus d'obtempérer",[3922,3924]],["Les accidents de circulation",[3940,3941,5112,5113,6867,6926]]]],
+        ["Service de la Gendarmerie",[["Le ministre des Forces armées",[]],["Les autorités militaires",[4862]]]],
+        ["Police et organisation administratives",[["L'interdiction de séjour",[4886,4887,4888,4889,4890,4891,4892,4893,4894,4895,4896,4897,4898,4993,6886]],["La police des spectacles",[4921,4922,4923,4924]]]],
+        ["Police judiciaire militaire",[["Principales infractions d'ordre militaire",[5046,5047,5048,5049,5055,5056,5057,5058,5059,5060,5061,5063,5064,5065,5066,5067,5068,5069,5070,5071,5072,5073,5074,5089]],["L'insoumission",[5050,5078,5132]],["L'absence illégale",[5035,5128]]]],
+        ["Police judiciaire",[["Le meurtre",[4812,4813]],["L'assassinat",[4813,4815,4816]],["Le parricide",[]],["L'infanticide",[4814]],["L'empoisonnement",[4766]]]],
+        ["Géographie",[["Le Sénégal dans le monde",[5327,5328,5329,5330,5331,5332]]]]] },
+      { p: "Juin", m: [
+        ["Maintien de l'ordre",[["Atteinte à la liberté du travail",[4187]]]],
+        ["Police de la route",[["Le casier des contraventions",[3942,3943,3944]]]],
+        ["Service de la Gendarmerie",[["Le ministre de la Justice",[]],["Les autorités judiciaires",[4861,5123]]]],
+        ["Police judiciaire",[["L'homicide et les blessures involontaires",[4769,4770,4771,4772]],["Constatation des accidents : croquis, photographies",[4243,6867]],["Le ministère public : organisation, caractères",[4483,4484,4485,4486,4487,4488,4489,4490,4491,4492,4493,4628,4634,6898]]]],
+        ["Police et organisation administratives",[["Individus dangereux pour la sécurité publique",[4981,4982,4983,4984,4985,4986,4987,4988]],["Individus dangereux pour la sûreté de l'État",[4981,4989,4990,4991,4992]],["Les délits de chasse",[4939]]]]] }]
+  };
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".dir-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px;-webkit-overflow-scrolling:touch}.dir-tabs a{flex:1 0 auto;min-width:96px;min-height:44px;padding:8px 12px;border-radius:12px;border:1px solid var(--line,#e3e8f0);background:#fff;color:#0b1f3a;text-align:center;text-decoration:none;font-weight:700}.dir-tabs a small{display:block;font-weight:500;opacity:.8}.dir-tabs a.on{background:#0b1f3a;border-color:#0b1f3a;color:#fff}.dir-m{background:#fff;color:#0b1f3a;border:1px solid var(--line,#e3e8f0);border-radius:14px;margin-bottom:10px;overflow:hidden}.dir-m summary{display:flex;align-items:center;gap:10px;padding:14px;min-height:48px;cursor:pointer;font-weight:800;list-style:none}.dir-m summary::-webkit-details-marker{display:none}.dir-m summary span{flex:1}.dir-m summary small{font-weight:600;color:#5b6780;white-space:nowrap}.dir-m summary::after{content:\"▾\";color:#5b6780}.dir-m[open] summary::after{content:\"▴\"}.dir-t{display:flex;align-items:center;gap:10px;padding:12px 14px;min-height:48px;border-top:1px solid var(--line,#e3e8f0);color:inherit;text-decoration:none}.dir-t span{flex:1;min-width:0}.dir-t small{display:block;color:#5b6780}.dir-t b{color:#1f4fa8}.dir-t.off{color:#5b6780}.dir-mq{padding:12px 14px;border-top:1px solid var(--line,#e3e8f0)}.dir-find{width:100%;min-height:46px;margin-bottom:12px;font-size:16px}";
+    document.head.appendChild(st);
+  })();
+  const dirOf = (code) => (Object.prototype.hasOwnProperty.call(DIRECTIVE, code) ? DIRECTIVE[code] : null);
+  const DIRP = { open: new Set(), key: "", q: "" };
+  /* questions d'un thème (t), d'une matière (t vide) ou d'une période (m et t vides), sans doublon ;
+     une question supprimée ou désactivée dans l'Admin disparaît d'elle-même */
+  function dirPool(code, d, b, m, t) {
+    const per = (dirOf(code) || [])[b]; if (!per || !d) return [];
+    const mats = m == null ? per.m : per.m[m] ? [per.m[m]] : [];
+    const ids = new Set();
+    mats.forEach((x) => (t == null ? x[1] : x[1][t] ? [x[1][t]] : []).forEach((y) => y[1].forEach((id) => ids.add(id))));
+    if (!d.byId) d.byId = new Map(d.questions.map((q) => [Number(q.id), q]));
+    return [...ids].map((id) => d.byId.get(id)).filter(Boolean);
+  }
+  /* « 1.0.3 » = 2e période, 1re matière, 4e thème */
+  function dirRef(code, ref) {
+    const L = dirOf(code), a = String(ref || "").split(".").map((x) => (/^\d+$/.test(x) ? Number(x) : null));
+    const per = L && a[0] != null ? L[a[0]] : null; if (!per) return null;
+    const mat = a[1] != null ? per.m[a[1]] : null, th = mat && a[2] != null ? mat[1][a[2]] : null;
+    if ((a.length > 1 && !mat) || (a.length > 2 && !th)) return null;
+    return { b: a[0], m: mat ? a[1] : null, t: th ? a[2] : null, title: th ? th[0] : mat ? mat[0] + " (" + per.p + ")" : per.p, per: per.p, mat: mat ? mat[0] : "" };
+  }
+  const dirNb = (n) => n + " question" + (n > 1 ? "s" : "");
+  function dirBanner(exam, d) {
+    const L = dirOf(exam.code); if (!L) return "";
+    return `<a class="ex-banner" href="#/p/${exam.code}/directive"><span class="ex-ico" aria-hidden="true">📋</span><span><b>Directive 2027</b><small>Le programme officiel 2026-2027 ${L.length > 4 ? "mois par mois" : "bimestre par bimestre"} : choisis un thème, lis les questions et fais des quiz${d.trial ? ` <span class="lk-lock">🔒 après activation</span>` : ""}</small></span><span class="ex-go" aria-hidden="true">${icon("next", 22)}</span></a>`;
+  }
+  function dirDefault(code) {                             // dernière période ouverte, sinon le mois en cours (DAP)
+    const L = dirOf(code), k = LS.get("dirper:" + code, null);
+    if (Number.isInteger(k) && L[k]) return k;
+    const i = L.findIndex((x) => norm(x.p) === norm(new Date().toLocaleDateString("fr-FR", { month: "long" })));
+    return i < 0 ? 0 : i;
+  }
+  function renderDirective(exam, d, rest) {
+    const code = exam.code, L = dirOf(code); if (!L) return go("#/p/" + code);
+    if (rest.length > 1) {
+      const x = dirRef(code, [Number(rest[0]) - 1, Number(rest[1]) - 1, Number(rest[2]) - 1].join("."));
+      return x && x.t != null ? drawDirTheme(exam, d, x) : go("#/p/" + code + "/directive");
+    }
+    const asked = Number(rest[0]) - 1, b = L[asked] ? asked : dirDefault(code);
+    LS.set("dirper:" + code, b); DIRP.q = "";
+    app.innerHTML = hero(exam, "Directive 2027", "Programme officiel de préparation " + exam.name + " 2026-2027, thème par thème.", "Directive 2027") +
+      `<div class="study"><nav class="dir-tabs" aria-label="Périodes du programme">${L.map((x, i) => `<a href="#/p/${code}/directive/${i + 1}" class="${i === b ? "on" : ""}" ${i === b ? 'aria-current="page"' : ""}>${esc(x.p)}<small>${dirNb(dirPool(code, d, i).length)}</small></a>`).join("")}</nav>
+      <input id="dirFind" class="dir-find" type="search" placeholder="Chercher un thème (ex. réquisition)" aria-label="Chercher un thème">
+      <div id="dirList"></div>
+      <button class="btn btn-primary btn-block" data-act="dir-quiz" data-ref="${b}">🎯 Quiz sur tout le programme : ${esc(L[b].p)}</button></div>`;
+    const f = document.getElementById("dirFind");
+    f.addEventListener("input", () => { DIRP.q = f.value; drawDirList(exam, d, b); });
+    drawDirList(exam, d, b);
+    const on = app.querySelector(".dir-tabs a.on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 40;
+  }
+  function drawDirList(exam, d, b) {
+    const code = exam.code, q = norm(DIRP.q).trim(), last = LS.get("dirmat:" + code, null);
+    const box = document.getElementById("dirList"); if (!box) return;
+    box.innerHTML = dirOf(code)[b].m.map(([mat, ths], m) => {
+      const all = dirPool(code, d, b, m), rows = ths.map(([name], t) => ({ name, t })).filter((x) => !q || norm(x.name + " " + mat).includes(q));
+      if (!rows.length) return "";
+      return `<details class="dir-m" ${q || (last ? last === b + "." + m : m === 0) ? "open" : ""}><summary><span>${esc(mat)}</span><small>${all.length ? dirNb(all.length) : ""}</small></summary>
+        ${rows.map(({ name, t }) => { const l = dirPool(code, d, b, m, t);
+          return l.length ? `<a class="dir-t" href="#/p/${code}/directive/${b + 1}/${m + 1}/${t + 1}"><span>${esc(name)}<small>${dirNb(l.length)} · ${seenPct(code, l)} % vu</small></span><b aria-hidden="true">${icon("next", 20)}</b></a>`
+            : `<div class="dir-t off"><span>${esc(name)}<small>Questions bientôt disponibles</small></span></div>`; }).join("")}
+        ${!q && all.length ? `<div class="dir-mq"><button class="btn btn-soft btn-sm" data-act="dir-quiz" data-ref="${b}.${m}">🎯 Quiz sur toute la matière</button></div>` : ""}</details>`;
+    }).join("") || emptyBox("Aucun thème ne correspond à cette recherche dans cette période.");
+  }
+  const DIR_PAGE = 20;
+  function drawDirTheme(exam, d, x) {
+    const code = exam.code, ref = x.b + "." + x.m + "." + x.t, list = dirPool(code, d, x.b, x.m, x.t);
+    LS.set("dirper:" + code, x.b); LS.set("dirmat:" + code, x.b + "." + x.m);
+    if (DIRP.key !== code + ref) { DIRP.key = code + ref; DIRP.open = new Set(); DIRP.n = DIR_PAGE; }
+    const shown = list.slice(0, DIRP.n), allOpen = shown.length && shown.every((q) => DIRP.open.has(Number(q.id)));
+    const sname = (id) => (d.allSubjects.find((s) => s.id === id) || {}).name || "";
+    app.innerHTML = hero(exam, x.title, x.per + " · " + x.mat + " · " + dirNb(list.length), "Directive 2027") +
+      `<div class="study"><p style="margin:0 0 10px"><a class="btn btn-ghost btn-sm" href="#/p/${code}/directive/${x.b + 1}">← Tous les thèmes</a></p>
+      ${list.length ? `<div class="row" style="gap:8px;margin-bottom:14px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" data-act="dir-quiz" data-ref="${ref}">🎯 Quiz sur ce thème</button><button class="btn btn-ghost btn-sm" data-act="dir-all">${allOpen ? "Masquer les réponses" : "Afficher les réponses"}</button></div>
+      ${shown.map((q, i) => { const o = DIRP.open.has(Number(q.id)); return `<article class="qcard" style="margin-bottom:14px">${watermark()}
+        <div class="qmeta"><span class="row" style="gap:6px"><span class="badge acc">${esc(sname(q.subject_id))}</span>${qTags(q)}</span><span class="muted small">${i + 1} / ${list.length}</span></div>
+        <div class="qtext">${esc(q.question)}</div>
+        ${o ? `<div class="answer">${formatAnswer(q.answer)}</div>` : ""}
+        <div class="row" style="margin-top:12px;position:relative"><button class="btn ${o ? "btn-ghost" : "btn-primary"} btn-sm" data-act="dir-one" data-id="${esc(String(q.id))}">${o ? "Masquer la réponse" : "Afficher la réponse"}</button>${impBtn(q, code)}${reportBtn("question", q.id, code, q.question, q.answer)}</div></article>`; }).join("")}
+      ${list.length > shown.length ? `<button class="btn btn-soft btn-block" data-act="dir-more">Voir les questions suivantes (${list.length - shown.length})</button>` : ""}` : emptyBox("Les questions de ce thème seront bientôt disponibles.")}</div>`;
+  }
+  function dirAction(act, el) {
+    const p = parts(), code = p[1], exam = examByCode(code), d = S.data[code]; if (!exam || !d || !dirOf(code)) return;
+    if (act === "dir-quiz") {
+      if (S.quiz && S.quiz.exam === code && !S.quiz.finished && !confirm("Un quiz est en cours. L'abandonner pour lancer un quiz sur cette sélection ?")) return;
+      S.quiz = null; S.dirPre = { code, ref: el.dataset.ref };
+      return go("#/p/" + code + "/quiz");
+    }
+    const x = dirRef(code, [Number(p[3]) - 1, Number(p[4]) - 1, Number(p[5]) - 1].join(".")); if (!x || x.t == null) return;
+    const see = (q) => { DIRP.open.add(Number(q.id)); trackActivity(1); seenAdd(code, q.id); };
+    if (act === "dir-one") {                              // mise à jour sur place, sans bouger la page
+      const id = Number(el.dataset.id), q = d.byId && d.byId.get(id), card = el.closest(".qcard"); if (!q || !card) return;
+      if (DIRP.open.has(id)) { DIRP.open.delete(id); const a = card.querySelector(".answer"); if (a) a.remove(); }
+      else { see(q); card.querySelector(".qtext").insertAdjacentHTML("afterend", `<div class="answer">${formatAnswer(q.answer)}</div>`); }
+      const o = DIRP.open.has(id); el.textContent = o ? "Masquer la réponse" : "Afficher la réponse";
+      el.classList.toggle("btn-primary", !o); el.classList.toggle("btn-ghost", o);
+      return;
+    }
+    const y = window.scrollY;
+    if (act === "dir-more") DIRP.n += DIR_PAGE;
+    if (act === "dir-all") {
+      const shown = dirPool(code, d, x.b, x.m, x.t).slice(0, DIRP.n), all = shown.every((q) => DIRP.open.has(Number(q.id)));
+      shown.forEach((q) => { if (all) DIRP.open.delete(Number(q.id)); else if (!DIRP.open.has(Number(q.id))) see(q); });
+    }
+    drawDirTheme(exam, d, x); window.scrollTo(0, y);
+  }
+  /* page « Quiz » ouverte depuis la directive : la sélection est déjà choisie */
+  function dirOpts(code, d) {
+    const pre = S.dirPre; S.dirPre = null;
+    const x = pre && pre.code === code && !d.trial ? dirRef(code, pre.ref) : null, n = x ? dirPool(code, d, x.b, x.m, x.t).length : 0;
+    return n ? `<optgroup label="📋 Directive 2027"><option value="dir:${esc(pre.ref)}" selected>${esc(x.title)} (${n})</option></optgroup>` : "";
   }
 
   /* ------------------------------------------------------------------ */
@@ -3854,6 +4102,8 @@
       a: () => `Les cours se lisent leçon par leçon, avec ta progression :\n• Parcours Police (onglet « Cours ») : Cours Police nationale, Statut du personnel de la Police nationale (loi 2009-18), Constitution du Sénégal, L'extinction de l'action publique, Le Procureur de la République. Chaque cours a son titre et son sommaire.\n• Parcours Police, accueil : « Sujets corrigés » (dissertation, rapports, correspondances administratives) : lis l'énoncé, rédige ta réponse, puis touche « Voir le corrigé ».\n• Module RDG-RSA (règlement de discipline générale), Code pénal, Constitution du Sénégal et Code de justice militaire (textes intégraux à jour) : offerts automatiquement dès que tu as au moins un parcours activé, sur la page « Parcours ».\nPose-moi ta question : je cherche dans tous les cours du parcours et je te donne le passage.` },
     { id: "incontournables", t: "Les incontournables", k: ["incontournable", "incontournables", "deja tombe", "deja tombee", "tombe a l examen", "susceptible de tomber", "peut tomber", "questions importantes", "marquer importante", "etoile"],
       to: (c) => jExamTo(c, "incontournables"), a: () => `« Les incontournables » regroupe les questions à ne pas rater :\n• 🔥 celles déjà tombées plusieurs fois à l'examen (étiquette « 🎯 Tombé en … »), les plus fréquentes d'abord ;\n• ⭐ celles que tu as marquées toi-même : touche « ☆ Susceptible de tomber » sous une question (fiches, quiz, « À revoir ») et elle apparaît dans la liste avec son étiquette.\n• Touche « 🎯 Quiz sur cette sélection » pour t'entraîner uniquement sur ces questions.\nTu le trouves sur l'accueil de chaque parcours (bandeau 🔥).` },
+    { id: "directive", t: "La Directive 2027", k: ["directive", "directive 2027", "programme officiel", "programme du mois", "programme du bimestre", "bimestre", "programme de preparation"],
+      to: (c) => (c && c.exam && dirOf(c.exam.code) ? jExamTo(c, "directive") : null), a: () => `« Directive 2027 » suit le programme officiel de préparation 2026-2027 : par bimestre pour le DQEG, par mois pour le DAP.\n• Choisis une période, puis une matière et un thème : seules les questions de ce thème s'affichent, avec leurs réponses.\n• « 🎯 Quiz sur ce thème » pour t'entraîner ; tu peux aussi faire un quiz sur toute une matière ou toute la période.\nTu la trouves sur l'accueil des parcours DAP et DQEG (bandeau 📋).` },
     { id: "recherche", t: "Rechercher une notion", k: ["rechercher", "recherche", "chercher une question", "trouver une question", "trouver une notion"],
       to: (c) => jExamTo(c, "recherche"), a: () => `Deux façons de retrouver une notion :\n• Onglet « Recherche » du parcours : tape un mot (ex. « réquisition ») pour voir toutes les questions qui le contiennent.\n• Ou demande-moi directement : je comprends les fautes et les abréviations, et je te propose les questions proches.` },
     { id: "documents", t: "Les documents PDF", k: ["document", "documents", "pdf", "recueil", "telecharger le recueil"],
@@ -4447,7 +4697,8 @@
       documents: ["Documents", "📄", "Les documents PDF de référence du parcours " + exam.name + " s'ouvrent dès l'activation du parcours."],
       annales: ["Annales de l'examen", "📜", "Les vrais sujets de l'examen " + exam.name + " avec leur corrigé officiel, à lire par session ou à passer en examen blanc, s'ouvrent dès l'activation du parcours."],
       cours: ["Cours", "📘", (coursesOfExam(exam.code).length > 1 ? "Les cours " + coursesOfExam(exam.code).map((x) => "« " + x.name + " »").join(", ") : (c ? c.full : "Le cours complet")) + " : à lire leçon par leçon avec ta progression, ils s'ouvrent dès l'activation du parcours."],
-      sujets: ["Sujets corrigés", "✍️", "Les sujets corrigés du parcours " + exam.name + " (dissertation, rapports, correspondances administratives) s'ouvrent dès l'activation du parcours."]
+      sujets: ["Sujets corrigés", "✍️", "Les sujets corrigés du parcours " + exam.name + " (dissertation, rapports, correspondances administratives) s'ouvrent dès l'activation du parcours."],
+      directive: ["Directive 2027", "📋", "Le programme officiel 2026-2027 du parcours " + exam.name + ", thème par thème avec les questions et les quiz de chaque thème, s'ouvre dès l'activation du parcours."]
     }[page];
     app.innerHTML = hero(exam, T[0], exam.full_name || exam.name, T[0]) +
       `<div class="study stack"><div class="card center trial-lock"><div style="font-size:2.6rem">${T[1]}🔒</div><h2>${esc(T[0])} : réservé au parcours complet</h2><p>${esc(T[2])}</p></div>${trialCta(exam)}</div>`;
